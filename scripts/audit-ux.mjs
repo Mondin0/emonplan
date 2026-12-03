@@ -28,6 +28,7 @@ const composeEnv = {
   OWNER_EMAIL: ownerEmail,
   OWNER_PASSWORD: ownerPassword,
   PORT: '0',
+  BIND_ADDR: '127.0.0.1',
 };
 
 function compose(args, capture = false) {
@@ -304,7 +305,7 @@ try {
   if (manageDocker) {
     console.log('Levantando instancia Docker efímera para control UX...');
     compose(['up', '-d', '--build', '--wait', '--wait-timeout', '180']);
-    base = `http://${compose(['port', 'frontend', '8080'], true).trim()}`;
+    base = `http://${compose(['port', 'app', '8080'], true).trim()}`;
   }
   browser = await chromium.launch();
 

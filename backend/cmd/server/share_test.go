@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -157,7 +156,7 @@ func TestQuotationShareEndpointsWithAccessCode(t *testing.T) {
 		},
 	}
 
-	r := chi.NewRouter()
+	r := http.NewServeMux()
 	registerQuotationSharePublic(r, store)
 	registerQuotationSharePrivate(r, store, "https://emon.ejemplo.com/")
 

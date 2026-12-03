@@ -19,7 +19,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -290,9 +289,9 @@ func buildPublicQuotationView(data quotationPDFData, token string) publicQuotati
 	}
 }
 
-func registerQuotationSharePublic(r chi.Router, store shareStore) {
-	r.Get("/api/share/{token}", func(w http.ResponseWriter, r *http.Request) {
-		token := chi.URLParam(r, "token")
+func registerQuotationSharePublic(r *http.ServeMux, store shareStore) {
+	r.HandleFunc("GET /api/share/{token}", func(w http.ResponseWriter, r *http.Request) {
+		token := r.PathValue("token")
 		if !validShareToken(token) {
 			http.NotFound(w, r)
 			return
@@ -331,8 +330,8 @@ func registerQuotationSharePublic(r chi.Router, store shareStore) {
 		})
 	})
 
-	r.Post("/api/share/{token}/unlock", func(w http.ResponseWriter, r *http.Request) {
-		token := chi.URLParam(r, "token")
+	r.HandleFunc("POST /api/share/{token}/unlock", func(w http.ResponseWriter, r *http.Request) {
+		token := r.PathValue("token")
 		if !validShareToken(token) {
 			http.NotFound(w, r)
 			return
@@ -406,8 +405,8 @@ func registerQuotationSharePublic(r chi.Router, store shareStore) {
 		json.NewEncoder(w).Encode(buildPublicQuotationView(data, token))
 	})
 
-	r.Get("/api/share/{token}/pdf", func(w http.ResponseWriter, r *http.Request) {
-		token := chi.URLParam(r, "token")
+	r.HandleFunc("GET /api/share/{token}/pdf", func(w http.ResponseWriter, r *http.Request) {
+		token := r.PathValue("token")
 		if !validShareToken(token) {
 			http.NotFound(w, r)
 			return
@@ -443,9 +442,9 @@ func registerQuotationSharePublic(r chi.Router, store shareStore) {
 	})
 }
 
-func registerQuotationSharePrivate(r chi.Router, store shareStore, publicBaseURL string) {
-	r.Post("/api/quotations/{id}/share-link", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+func registerQuotationSharePrivate(r *http.ServeMux, store shareStore, publicBaseURL string) {
+	r.HandleFunc("POST /api/quotations/{id}/share-link", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			http.Error(w, "invalid id", http.StatusBadRequest)
 			return
@@ -484,8 +483,8 @@ func registerQuotationSharePrivate(r chi.Router, store shareStore, publicBaseURL
 		})
 	})
 
-	r.Delete("/api/quotations/{id}/share-links", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	r.HandleFunc("DELETE /api/quotations/{id}/share-links", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			http.Error(w, "invalid id", http.StatusBadRequest)
 			return

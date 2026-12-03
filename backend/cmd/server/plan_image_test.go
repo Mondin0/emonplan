@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -40,7 +39,7 @@ func TestPlanImageEndpoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := &testPlanStore{}
-	router := chi.NewRouter()
+	router := http.NewServeMux()
 	registerPlanImages(router, store)
 	request := func(method, path, typ string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -52,7 +51,7 @@ func (f *fakeProfileStore) saveBoardDesign(_ context.Context, projectID int64, d
 
 func TestProfileEndpoints(t *testing.T) {
 	store := &fakeProfileStore{profile: defaultInstallerProfile()}
-	r := chi.NewRouter()
+	r := http.NewServeMux()
 	registerProfileAndBoards(r, store)
 
 	// GET default profile
@@ -92,7 +91,7 @@ func TestProfileEndpoints(t *testing.T) {
 
 func TestBoardDesignEndpoints(t *testing.T) {
 	store := &fakeProfileStore{exists: map[int64]bool{7: true}}
-	r := chi.NewRouter()
+	r := http.NewServeMux()
 	registerProfileAndBoards(r, store)
 
 	// Missing project returns 404
@@ -165,5 +164,24 @@ func TestRenderQuotationPDF(t *testing.T) {
 	}
 	if !bytes.HasPrefix(buf.Bytes(), []byte("%PDF-")) {
 		t.Fatalf("expected PDF header, got %q", buf.Bytes()[:8])
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("%%EOF")) {
+		t.Fatalf("expected %%EOF trailer")
+	}
+	// Verifica que el contenido de texto (sin depender de gofpdf) incluya todos los campos esperados en WinAnsi.
+	raw := buf.String()
+	for _, want := range []string{
+		"Gabriel Electricidad",
+		"11 5555-1234",
+		"Cliente: Mart\xedn",
+		"Proyecto: Cambio de tablero cocina",
+		"Presupuesto #12 - versi\xf3n 2 \xb7 03/12/2026",
+		"Diferencial 2x40A 30mA",
+		"Total: $107000,00",
+		"15 d\xedas",
+	} {
+		if !bytes.Contains(buf.Bytes(), []byte(want)) {
+			t.Errorf("PDF missing expected WinAnsi text %q (len=%d, sample=%q)", want, len(raw), raw[:min(len(raw), 120)])
+		}
 	}
 }

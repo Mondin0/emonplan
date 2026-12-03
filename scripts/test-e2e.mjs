@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { chromium } from '../frontend/node_modules/playwright/index.mjs';
+import { extractPdfText } from './pdf-text.mjs';
 
 let base = process.env.E2E_URL;
 const browser = await chromium.launch();
@@ -281,7 +282,7 @@ try {
     assert.equal(download.suggestedFilename(), `presupuesto-${id}.pdf`);
     const data = readFileSync(await download.path());
     assert.equal(data.subarray(0, 5).toString(), '%PDF-');
-    const content = execFileSync('pdftotext', ['-', '-'], { input: data, encoding: 'utf8' });
+    const content = extractPdfText(data);
     assert.ok(content.includes('Gabriel Electricidad'));
     assert.ok(content.includes('11 5555-1234'));
     assert.ok(content.includes(`Cliente: ${clientMvp}`));
@@ -380,7 +381,7 @@ try {
     ]);
     const publicPdfBytes = readFileSync(await publicDownload.path());
     assert.equal(publicPdfBytes.subarray(0, 5).toString(), '%PDF-');
-    const publicPdfText = execFileSync('pdftotext', ['-', '-'], { input: publicPdfBytes, encoding: 'utf8' });
+    const publicPdfText = extractPdfText(publicPdfBytes);
     assert.ok(publicPdfText.includes('Gabriel Electricidad'));
     assert.ok(publicPdfText.includes(`Cliente: ${clientMvp}`));
     assert.ok(publicPdfText.includes(`Proyecto: ${projectMvp}`));
@@ -791,7 +792,7 @@ try {
   assert.equal(pdf.status(), 200);
   assert.match(pdf.headers()['content-type'], /^application\/pdf/);
   assert.equal((await pdf.body()).subarray(0, 5).toString(), '%PDF-');
-  const pdfText = async response => execFileSync('pdftotext', ['-', '-'], { input: await response.body(), encoding: 'utf8' });
+  const pdfText = async response => extractPdfText(await response.body());
   assert.match(await pdfText(pdf), /Proyecto: Proyecto E2E\s/);
   async function renameProject(name) {
     const response = await page.request.put(`${base}/api/projects/${project}`, {
@@ -945,7 +946,7 @@ try {
 
   execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'stop'], { stdio: 'inherit' });
   execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'up', '-d', '--wait', '--wait-timeout', '180'], { stdio: 'inherit' });
-  base = `http://${execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'port', 'frontend', '8080'], { encoding: 'utf8' }).trim()}`;
+  base = `http://${execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'port', 'app', '8080'], { encoding: 'utf8' }).trim()}`;
   await page.goto(base);
   await nav().getByRole('button', { name: 'Trabajos', exact: true }).click();
   await page.getByRole('button', { name: new RegExp(projectMvp) }).click();

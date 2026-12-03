@@ -12,10 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/phpdave11/gofpdf"
 )
 
 type installerProfile struct {
@@ -139,8 +137,8 @@ func (s profileBoardDB) saveBoardDesign(ctx context.Context, projectID int64, d 
 		RETURNING project_id`, projectID, raw).Scan(&savedID)
 }
 
-func registerProfileAndBoards(r chi.Router, store profileBoardStore) {
-	r.Get("/api/profile", func(w http.ResponseWriter, r *http.Request) {
+func registerProfileAndBoards(r *http.ServeMux, store profileBoardStore) {
+	r.HandleFunc("GET /api/profile", func(w http.ResponseWriter, r *http.Request) {
 		p, err := store.getProfile(r.Context())
 		if err != nil {
 			http.Error(w, "database error", http.StatusInternalServerError)
@@ -149,7 +147,7 @@ func registerProfileAndBoards(r chi.Router, store profileBoardStore) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(p)
 	})
-	r.Put("/api/profile", func(w http.ResponseWriter, r *http.Request) {
+	r.HandleFunc("PUT /api/profile", func(w http.ResponseWriter, r *http.Request) {
 		var p installerProfile
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		dec.DisallowUnknownFields()
@@ -168,8 +166,8 @@ func registerProfileAndBoards(r chi.Router, store profileBoardStore) {
 	})
 
 	boardPath := "/api/projects/{id}/board-design"
-	r.Get(boardPath, func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	r.HandleFunc("GET "+boardPath, func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			http.Error(w, "invalid id", http.StatusBadRequest)
 			return
@@ -186,8 +184,8 @@ func registerProfileAndBoards(r chi.Router, store profileBoardStore) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(d)
 	})
-	r.Put(boardPath, func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	r.HandleFunc("PUT "+boardPath, func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			http.Error(w, "invalid id", http.StatusBadRequest)
 			return
@@ -236,92 +234,4 @@ type quotationPDFData struct {
 
 func formatCentsARS(cents int64) string {
 	return fmt.Sprintf("$%d,%02d", cents/100, cents%100)
-}
-
-func renderQuotationPDF(w io.Writer, q quotationPDFData) error {
-	pdf := gofpdf.New("P", "mm", "A4", "")
-	pdf.SetMargins(15, 15, 15)
-	pdf.AddPage()
-	tr := pdf.UnicodeTranslatorFromDescriptor("")
-
-	issuer := strings.TrimSpace(q.IssuerName)
-	if issuer == "" {
-		issuer = "EmonPlan"
-	}
-	validity := q.ValidityDays
-	if validity <= 0 {
-		validity = 15
-	}
-	dateStr := q.CreatedAt.Format("02/01/2006")
-	if q.CreatedAt.IsZero() {
-		dateStr = time.Now().Format("02/01/2006")
-	}
-
-	// Encabezado limpio con línea de marca.
-	pdf.SetTextColor(18, 38, 43)
-	pdf.SetFont("Arial", "B", 16)
-	pdf.CellFormat(110, 8, tr(issuer), "", 0, "L", false, 0, "")
-	pdf.SetFont("Arial", "B", 12)
-	pdf.SetTextColor(10, 124, 110)
-	pdf.CellFormat(70, 8, tr("PRESUPUESTO"), "", 1, "R", false, 0, "")
-
-	pdf.SetTextColor(84, 107, 112)
-	pdf.SetFont("Arial", "", 10)
-	leftSub := ""
-	if strings.TrimSpace(q.IssuerPhone) != "" {
-		leftSub = "Tel: " + strings.TrimSpace(q.IssuerPhone)
-	}
-	pdf.CellFormat(110, 6, tr(leftSub), "", 0, "L", false, 0, "")
-	pdf.CellFormat(70, 6, tr(fmt.Sprintf("Presupuesto #%d - versión %d · %s", q.ID, q.Version, dateStr)), "", 1, "R", false, 0, "")
-
-	pdf.Ln(2)
-	pdf.SetDrawColor(10, 124, 110)
-	pdf.SetLineWidth(0.7)
-	pdf.Line(15, pdf.GetY(), 195, pdf.GetY())
-	pdf.Ln(6)
-
-	// Datos del cliente y proyecto.
-	pdf.SetTextColor(18, 38, 43)
-	pdf.SetFont("Arial", "", 11)
-	if strings.TrimSpace(q.ClientName) != "" {
-		pdf.CellFormat(0, 7, tr("Cliente: "+strings.TrimSpace(q.ClientName)), "", 1, "L", false, 0, "")
-	}
-	pdf.CellFormat(0, 7, tr("Proyecto: "+q.ProjectName), "", 1, "L", false, 0, "")
-	pdf.Ln(5)
-
-	// Tabla de detalle.
-	pdf.SetFillColor(228, 244, 241)
-	pdf.SetDrawColor(208, 220, 218)
-	pdf.SetLineWidth(0.25)
-	pdf.SetFont("Arial", "B", 10)
-	pdf.CellFormat(90, 8, tr("Detalle"), "TB", 0, "L", true, 0, "")
-	pdf.CellFormat(28, 8, tr("Cantidad"), "TB", 0, "R", true, 0, "")
-	pdf.CellFormat(31, 8, tr("P. Unitario"), "TB", 0, "R", true, 0, "")
-	pdf.CellFormat(31, 8, tr("Subtotal"), "TB", 1, "R", true, 0, "")
-
-	pdf.SetFont("Arial", "", 10)
-	var total int64
-	for _, item := range q.Items {
-		total += item.TotalCents
-		pdf.CellFormat(90, 7, tr(item.Name), "B", 0, "L", false, 0, "")
-		pdf.CellFormat(28, 7, tr(item.Quantity+" "+item.Unit), "B", 0, "R", false, 0, "")
-		pdf.CellFormat(31, 7, formatCentsARS(item.PriceCents), "B", 0, "R", false, 0, "")
-		pdf.CellFormat(31, 7, formatCentsARS(item.TotalCents), "B", 1, "R", false, 0, "")
-	}
-	total += q.LaborCents
-	pdf.SetFont("Arial", "B", 10)
-	pdf.CellFormat(149, 8, tr("Mano de obra"), "B", 0, "L", false, 0, "")
-	pdf.CellFormat(31, 8, formatCentsARS(q.LaborCents), "B", 1, "R", false, 0, "")
-
-	pdf.Ln(5)
-	pdf.SetFont("Arial", "B", 13)
-	pdf.SetTextColor(18, 38, 43)
-	pdf.CellFormat(0, 9, tr("Total: "+formatCentsARS(total)), "", 1, "R", false, 0, "")
-
-	pdf.Ln(6)
-	pdf.SetFont("Arial", "", 9)
-	pdf.SetTextColor(84, 107, 112)
-	pdf.MultiCell(0, 5, tr(fmt.Sprintf("Presupuesto válido por %d días. Los precios de materiales pueden variar sin previo aviso.", validity)), "", "L", false)
-
-	return pdf.Output(w)
 }

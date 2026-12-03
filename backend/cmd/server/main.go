@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
@@ -16,13 +17,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 )
 
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "check local /api/health and exit")
+	flag.Parse()
+	if *healthcheck {
+		if err := checkHealth("http://127.0.0.1:8080/api/health"); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	ctx := context.Background()
 	db, err := pgxpool.New(ctx, os.Getenv("DATABASE_URL"))
 	if err != nil {
@@ -49,15 +57,15 @@ func main() {
 			log.Fatal(e)
 		}
 	}
-	r := chi.NewRouter()
-	r.Get("/api/health", func(w http.ResponseWriter, r *http.Request) {
+	root := http.NewServeMux()
+	root.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		if db.Ping(r.Context()) != nil {
 			http.Error(w, "database unavailable", 503)
 			return
 		}
 		w.Write([]byte("ok"))
 	})
-	r.Post("/api/login", func(w http.ResponseWriter, r *http.Request) {
+	root.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
 		if !validOrigin(r) {
 			http.Error(w, "invalid origin", 403)
 			return
@@ -90,53 +98,57 @@ func main() {
 		http.SetCookie(w, &http.Cookie{Name: "session", Value: token, Path: "/", HttpOnly: true, Secure: os.Getenv("SESSION_SECURE") == "true", SameSite: http.SameSiteStrictMode, MaxAge: 86400})
 		w.WriteHeader(204)
 	})
-	registerQuotationSharePublic(r, shareDB{db})
-	r.Group(func(r chi.Router) {
-		r.Use(func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				c, e := r.Cookie("session")
-				if e != nil {
-					http.Error(w, "unauthorized", 401)
-					return
-				}
-				h := sha256.Sum256([]byte(c.Value))
-				var ok bool
-				e = db.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1 AND expires_at>now())", h[:]).Scan(&ok)
-				if e != nil || !ok {
-					http.Error(w, "unauthorized", 401)
-					return
-				}
-				if r.Method != "GET" && r.Method != "HEAD" {
-					origin := r.Header.Get("Origin")
-					if origin == "" || (!strings.EqualFold(origin, "http://"+r.Host) && !strings.EqualFold(origin, "https://"+r.Host)) {
-						http.Error(w, "invalid origin", 403)
-						return
-					}
-				}
-				next.ServeHTTP(w, r)
-			})
-		})
-		registerResources(r, db)
-		registerPlanImages(r, planImageDB{db})
-		registerUnifilar(r, unifilarDB{db})
-		registerSchemes(r, db)
-		registerQuotations(r, db)
-		registerQuotationSharePrivate(r, shareDB{db}, os.Getenv("PUBLIC_BASE_URL"))
-		registerProfileAndBoards(r, profileBoardDB{db})
-		r.Get("/api/me", func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "application/json")
-			w.Write([]byte(`{"authenticated":true}`))
-		})
-		r.Post("/api/logout", func(w http.ResponseWriter, r *http.Request) {
-			c, _ := r.Cookie("session")
-			h := sha256.Sum256([]byte(c.Value))
-			db.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", h[:])
-			http.SetCookie(w, &http.Cookie{Name: "session", Path: "/", HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteStrictMode})
-			w.WriteHeader(204)
-		})
+	registerQuotationSharePublic(root, shareDB{db})
+
+	private := http.NewServeMux()
+	registerResources(private, db)
+	registerPlanImages(private, planImageDB{db})
+	registerUnifilar(private, unifilarDB{db})
+	registerSchemes(private, db)
+	registerQuotations(private, db)
+	registerQuotationSharePrivate(private, shareDB{db}, os.Getenv("PUBLIC_BASE_URL"))
+	registerProfileAndBoards(private, profileBoardDB{db})
+	private.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"authenticated":true}`))
 	})
-	server := http.Server{Addr: ":8080", Handler: r, ReadHeaderTimeout: 5 * time.Second}
+	private.HandleFunc("POST /api/logout", func(w http.ResponseWriter, r *http.Request) {
+		c, _ := r.Cookie("session")
+		h := sha256.Sum256([]byte(c.Value))
+		db.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", h[:])
+		http.SetCookie(w, &http.Cookie{Name: "session", Path: "/", HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteStrictMode})
+		w.WriteHeader(204)
+	})
+
+	root.Handle("/api/", requireAuth(db, private))
+	root.Handle("/", spaHandler(embeddedWebFS()))
+	server := http.Server{Addr: ":8080", Handler: root, ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.ListenAndServe())
+}
+
+func requireAuth(db *pgxpool.Pool, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, e := r.Cookie("session")
+		if e != nil {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		h := sha256.Sum256([]byte(c.Value))
+		var ok bool
+		e = db.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1 AND expires_at>now())", h[:]).Scan(&ok)
+		if e != nil || !ok {
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		if r.Method != "GET" && r.Method != "HEAD" {
+			origin := r.Header.Get("Origin")
+			if origin == "" || (!strings.EqualFold(origin, "http://"+r.Host) && !strings.EqualFold(origin, "https://"+r.Host)) {
+				http.Error(w, "invalid origin", 403)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 var resources = map[string][]string{
@@ -149,7 +161,7 @@ var resources = map[string][]string{
 	"activities":        {"project_id", "description", "observation", "occurred_on"},
 }
 
-func registerResources(r chi.Router, db *pgxpool.Pool) {
+func registerResources(r *http.ServeMux, db *pgxpool.Pool) {
 	for resource, fields := range resources {
 		table := strings.ReplaceAll(resource, "-", "_")
 		allowed := map[string]bool{}
@@ -157,7 +169,7 @@ func registerResources(r chi.Router, db *pgxpool.Pool) {
 			allowed[f] = true
 		}
 		path := "/api/" + resource
-		r.Get(path, func(w http.ResponseWriter, r *http.Request) {
+		r.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			rows, err := db.Query(r.Context(), "SELECT row_to_json(t) FROM (SELECT * FROM "+table+" ORDER BY id) t")
 			if err != nil {
 				http.Error(w, "database error", 500)
@@ -215,7 +227,7 @@ func registerResources(r chi.Router, db *pgxpool.Pool) {
 				}
 				query = "INSERT INTO " + table + " (" + strings.Join(keys, ",") + ") VALUES (" + strings.Join(place, ",") + ") RETURNING id"
 			} else {
-				id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+				id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 				if err != nil {
 					http.Error(w, "invalid id", 400)
 					return
@@ -231,10 +243,10 @@ func registerResources(r chi.Router, db *pgxpool.Pool) {
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]int64{"id": id})
 		}
-		r.Post(path, save)
-		r.Put(path+"/{id}", save)
-		r.Delete(path+"/{id}", func(w http.ResponseWriter, r *http.Request) {
-			id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+		r.HandleFunc("POST "+path, save)
+		r.HandleFunc("PUT "+path+"/{id}", save)
+		r.HandleFunc("DELETE "+path+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+			id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 			if err != nil {
 				http.Error(w, "invalid id", 400)
 				return
@@ -253,9 +265,9 @@ func registerResources(r chi.Router, db *pgxpool.Pool) {
 	}
 }
 
-func registerQuotations(r chi.Router, db *pgxpool.Pool) {
-	r.Get("/api/quotations/{id}/pdf", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+func registerQuotations(r *http.ServeMux, db *pgxpool.Pool) {
+	r.HandleFunc("GET /api/quotations/{id}/pdf", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			http.Error(w, "invalid id", 400)
 			return
@@ -276,7 +288,7 @@ func registerQuotations(r chi.Router, db *pgxpool.Pool) {
 		}
 	})
 
-	r.Get("/api/quotations", func(w http.ResponseWriter, r *http.Request) {
+	r.HandleFunc("GET /api/quotations", func(w http.ResponseWriter, r *http.Request) {
 		rows, err := db.Query(r.Context(), `SELECT row_to_json(t) FROM (SELECT q.*, COALESCE((SELECT sum(total_cents) FROM quotation_items WHERE quotation_id=q.id),0)+q.labor_cents AS total_cents FROM quotations q ORDER BY q.id) t`)
 		if err != nil {
 			http.Error(w, "database error", 500)
@@ -295,7 +307,7 @@ func registerQuotations(r chi.Router, db *pgxpool.Pool) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(out)
 	})
-	r.Post("/api/quotations", func(w http.ResponseWriter, r *http.Request) {
+	r.HandleFunc("POST /api/quotations", func(w http.ResponseWriter, r *http.Request) {
 		var v struct {
 			ProjectID  int64 `json:"project_id"`
 			LaborCents int64 `json:"labor_cents"`

@@ -1,0 +1,15 @@
+.git
+.env
+.env.*
+docs
+scripts
+agents
+.agents
+.codex
+frontend/node_modules
+frontend/dist
+frontend/coverage
+frontend/test-results
+frontend/playwright-report
+*.log
+*.html

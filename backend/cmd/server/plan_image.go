@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -40,10 +39,10 @@ func (s planImageDB) put(ctx context.Context, id int64, contentType string, cont
 		RETURNING project_id`, id, contentType, content).Scan(&savedID)
 }
 
-func registerPlanImages(r chi.Router, store planImageStore) {
+func registerPlanImages(r *http.ServeMux, store planImageStore) {
 	path := "/api/projects/{id}/plan-image"
-	r.Get(path, func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	r.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			http.Error(w, "invalid id", http.StatusBadRequest)
 			return
@@ -62,8 +61,8 @@ func registerPlanImages(r chi.Router, store planImageStore) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Write(content)
 	})
-	r.Put(path, func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	r.HandleFunc("PUT "+path, func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			http.Error(w, "invalid id", http.StatusBadRequest)
 			return

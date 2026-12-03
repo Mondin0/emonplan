@@ -4,11 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
-
-	"github.com/go-chi/chi/v5"
 )
 
 type fakeUnifilar struct {
@@ -20,9 +19,9 @@ func (f fakeUnifilar) get(context.Context, int64) (unifilarProject, error) {
 	return f.project, f.err
 }
 
-func newUnifilarTestServer(store unifilarStore) *chi.Mux {
-	r := chi.NewRouter()
-	r.Get("/api/projects/{id}/unifilar", unifilarHandler(store))
+func newUnifilarTestServer(store unifilarStore) *http.ServeMux {
+	r := http.NewServeMux()
+	r.HandleFunc("GET /api/projects/{id}/unifilar", unifilarHandler(store))
 	return r
 }
 

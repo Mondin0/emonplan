@@ -12,7 +12,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -96,15 +95,15 @@ func saveScheme(ctx context.Context, db *pgxpool.Pool, project, id int64, drawin
 	return result, err
 }
 
-func registerSchemes(r chi.Router, db *pgxpool.Pool) {
+func registerSchemes(r *http.ServeMux, db *pgxpool.Pool) {
 	handle := func(w http.ResponseWriter, r *http.Request) {
-		project, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+		project, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || project <= 0 {
 			http.Error(w, "Obra inválida", 400)
 			return
 		}
 		var id int64
-		if token := chi.URLParam(r, "scheme"); token != "" {
+		if token := r.PathValue("scheme"); token != "" {
 			id, err = strconv.ParseInt(token, 10, 64)
 			if err != nil || id <= 0 {
 				http.Error(w, "Esquema inválido", 400)
@@ -138,8 +137,8 @@ func registerSchemes(r chi.Router, db *pgxpool.Pool) {
 		w.Write(result)
 	}
 	const path = "/api/projects/{id}/schemes"
-	r.Get(path, handle)
-	r.Post(path, handle)
-	r.Get(path+"/{scheme}", handle)
-	r.Put(path+"/{scheme}", handle)
+	r.HandleFunc("GET "+path, handle)
+	r.HandleFunc("POST "+path, handle)
+	r.HandleFunc("GET "+path+"/{scheme}", handle)
+	r.HandleFunc("PUT "+path+"/{scheme}", handle)
 }

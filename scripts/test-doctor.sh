@@ -25,7 +25,6 @@ make_stub openssl 'echo "OpenSSL 3.0.0"'
 make_stub node 'echo "v24.0.0"'
 make_stub npm 'echo "11.0.0"'
 make_stub go 'echo "go version go1.27.0 linux/amd64"'
-make_stub pdftotext 'echo "pdftotext version 24.02.0" >&2'
 make_stub curl '
   url=""
   for a in "$@"; do url="$a"; done
@@ -48,11 +47,10 @@ make_stub docker '
       fi
       printf "db\trunning\thealthy\n"
       if [ "${STACK_STATE:-healthy}" = "unhealthy" ]; then
-        printf "backend\trunning\tunhealthy\n"
+        printf "app\trunning\tunhealthy\n"
       else
-        printf "backend\trunning\thealthy\n"
+        printf "app\trunning\thealthy\n"
       fi
-      printf "frontend\trunning\thealthy\n"
       exit 0
       ;;
     "compose exec"*)
@@ -74,7 +72,6 @@ EOF
 out1=$(PATH="$tmp/bin:/usr/bin:/bin" PLAYWRIGHT_BROWSERS_PATH="$tmp/pw" sh "$tmp/scripts/doctor.sh" 2>&1)
 printf '%s\n' "$out1" | grep -q '\[OK\].*docker'
 printf '%s\n' "$out1" | grep -q '\[OK\].*go'
-printf '%s\n' "$out1" | grep -q '\[OK\].*pdftotext'
 printf '%s\n' "$out1" | grep -q '\[OK\].*Playwright Chromium'
 printf '%s\n' "$out1" | grep -q '\[OK\].*/api/health'
 printf '%s\n' "$out1" | grep -q '2/2'
@@ -85,11 +82,10 @@ if printf '%s\n' "$out1" | grep -q 'SUPER_SECRET'; then
 fi
 PATH="$tmp/bin:/usr/bin:/bin" PLAYWRIGHT_BROWSERS_PATH="$tmp/pw" sh "$tmp/scripts/doctor.sh" --strict >/dev/null
 
-# Caso 2: faltan go y pdftotext, sin .env y stack detenido.
-rm "$tmp/bin/go" "$tmp/bin/pdftotext" "$tmp/.env"
+# Caso 2: falta go, sin .env y stack detenido.
+rm "$tmp/bin/go" "$tmp/.env"
 out2=$(PATH="$tmp/bin" STACK_STATE=stopped PLAYWRIGHT_BROWSERS_PATH="$tmp/empty-pw" /bin/sh "$tmp/scripts/doctor.sh" 2>&1)
 printf '%s\n' "$out2" | grep -q '\[FALTA\].*go'
-printf '%s\n' "$out2" | grep -q '\[FALTA\].*pdftotext'
 printf '%s\n' "$out2" | grep -q '\[FALTA\].*Playwright Chromium'
 printf '%s\n' "$out2" | grep -q 'detenida'
 if PATH="$tmp/bin" STACK_STATE=stopped PLAYWRIGHT_BROWSERS_PATH="$tmp/empty-pw" /bin/sh "$tmp/scripts/doctor.sh" --strict >/dev/null 2>&1; then

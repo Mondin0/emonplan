@@ -61,7 +61,6 @@ openssl_ok=0
 node_ok=0
 npm_ok=0
 go_ok=0
-pdftotext_ok=0
 node_modules_ok=0
 chromium_ok=0
 env_ok=0
@@ -121,14 +120,6 @@ if command -v go >/dev/null 2>&1; then
 else
   missing_dev=1
   miss_line 'go' 'requerido por make test local (alternativa: golang en Docker)'
-fi
-
-if command -v pdftotext >/dev/null 2>&1; then
-  pdftotext_ok=1
-  ok_line 'pdftotext' 'disponible (verificación de PDF en make test-e2e)'
-else
-  missing_dev=1
-  miss_line 'pdftotext' 'requerido por make test-e2e (paquete poppler-utils)'
 fi
 
 if [ -x "$root/frontend/node_modules/.bin/vitest" ]; then
@@ -197,10 +188,10 @@ if [ "$docker_ok" -eq 1 ] && [ "$compose_ok" -eq 1 ]; then
     warn_line 'stack local' 'instancia detenida (iniciá con ./levantar.sh)'
   else
     db_running=0
-    frontend_running=0
+    app_running=0
     old_ifs="$IFS"
     printf '%s\n' "$ps_out" > /dev/null
-    for svc in db backend frontend; do
+    for svc in db app; do
       svc_state=""
       svc_health=""
       while IFS='	' read -r name state health; do
@@ -217,7 +208,7 @@ EOF
       elif [ "$svc_state" = "running" ] && { [ "$svc_health" = "healthy" ] || [ -z "$svc_health" ]; }; then
         ok_line "servicio $svc" "${svc_state} (${svc_health:-sin healthcheck})"
         if [ "$svc" = "db" ]; then db_running=1; fi
-        if [ "$svc" = "frontend" ]; then frontend_running=1; fi
+        if [ "$svc" = "app" ]; then app_running=1; fi
       elif [ "$svc_health" = "starting" ]; then
         warn_line "servicio $svc" 'iniciando (starting)'
       else
@@ -247,7 +238,7 @@ EOF
       esac
     fi
 
-    if [ "$frontend_running" -eq 1 ]; then
+    if [ "$app_running" -eq 1 ]; then
       health_body=$(http_get "http://127.0.0.1:${port}/api/health" || true)
       if [ "$health_body" = "ok" ]; then
         ok_line '/api/health' "HTTP 200 ok en http://127.0.0.1:${port}/api/health"
@@ -256,9 +247,9 @@ EOF
         runtime_fail=1
       fi
       if http_get "http://127.0.0.1:${port}/" >/dev/null 2>&1; then
-        ok_line 'frontend HTTP' "respondiendo en http://127.0.0.1:${port}/"
+        ok_line 'app HTTP' "respondiendo en http://127.0.0.1:${port}/"
       else
-        err_line 'frontend HTTP' "sin respuesta en http://127.0.0.1:${port}/"
+        err_line 'app HTTP' "sin respuesta en http://127.0.0.1:${port}/"
         runtime_fail=1
       fi
     fi
@@ -280,10 +271,10 @@ else
   printf '  [BLOQUEADO] make test (requiere go, node, npm y frontend/node_modules)\n'
 fi
 
-if [ "$docker_ok" -eq 1 ] && [ "$compose_ok" -eq 1 ] && [ "$openssl_ok" -eq 1 ] && [ "$node_ok" -eq 1 ] && [ "$node_modules_ok" -eq 1 ] && [ "$pdftotext_ok" -eq 1 ] && [ "$chromium_ok" -eq 1 ]; then
+if [ "$docker_ok" -eq 1 ] && [ "$compose_ok" -eq 1 ] && [ "$openssl_ok" -eq 1 ] && [ "$node_ok" -eq 1 ] && [ "$node_modules_ok" -eq 1 ] && [ "$chromium_ok" -eq 1 ]; then
   printf '  [LISTO]    make test-e2e\n'
 else
-  printf '  [BLOQUEADO] make test-e2e (requiere docker, compose, openssl, node, node_modules, pdftotext y Playwright Chromium)\n'
+  printf '  [BLOQUEADO] make test-e2e (requiere docker, compose, openssl, node, node_modules y Playwright Chromium)\n'
 fi
 
 if [ "$runtime_fail" -ne 0 ] || [ "$docker_ok" -eq 0 ] || [ "$compose_ok" -eq 0 ]; then

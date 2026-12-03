@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -78,7 +77,7 @@ func (s unifilarDB) get(ctx context.Context, id int64) (unifilarProject, error) 
 
 func unifilarHandler(store unifilarStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil || id <= 0 {
 			http.Error(w, "invalid id", http.StatusBadRequest)
 			return
@@ -97,6 +96,6 @@ func unifilarHandler(store unifilarStore) http.HandlerFunc {
 	}
 }
 
-func registerUnifilar(r chi.Router, store unifilarStore) {
-	r.Get("/api/projects/{id}/unifilar", unifilarHandler(store))
+func registerUnifilar(r *http.ServeMux, store unifilarStore) {
+	r.HandleFunc("GET /api/projects/{id}/unifilar", unifilarHandler(store))
 }
