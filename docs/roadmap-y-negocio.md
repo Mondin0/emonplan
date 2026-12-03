@@ -13,7 +13,14 @@ Un electricista independiente no busca un ERP complejo; si presupuestar tarda m�
 
 ## 2. Siguiente camino del roadmap
 
-Estado actual: monolito Go + PostgreSQL + React mobile-first, single-tenant local, flujo de 4 pasos, tablero visual DIN, PDF con snapshot histórico y envío por WhatsApp con enlace temporal (`/p/<token>`) protegido por código alfanumérico revocable.
+Estado actual: monolito Go + PostgreSQL + React mobile-first, single-tenant local, flujo guiado de 4 pasos, **Studio avanzado** (gabinetes 12/18/24 con 2 rieles, catálogo DIN ampliado con especificación de compra, recorridos ortogonales manuales táctiles y por teclado, escala física DIN + margen de reserva con estimación de metros de cable, sincronización sumar/reemplazar con obras y exportación JSON/PNG/PDF A4 offline con marca del instalador), PDF de presupuesto con snapshot histórico, envío por WhatsApp con enlace temporal (`/p/<token>`) protegido por código revocable y control UX automatizado en 4 viewports (`make audit-ux`).
+
+### Paquetes funcionales técnicos (entorno local)
+- [x] **Studio Paquete 1** ([ficha](../agents/plans/studio-paquete-1.html)): gabinetes DIN 12/18/24 (2 rieles), catálogo ampliado con especificación de compra, exportar/importar JSON, integración bidireccional Obra ↔ Studio, edición inline de precios en Paso 2 y pantalla completa con `Escape`.
+- [x] **Studio Paquete 2** ([ficha](../agents/plans/studio-paquete-2.html)): recorridos ortogonales editables (tiradores `44×44 px` con `↕`/`↔`, barra rápida móvil y teclado), escala física DIN (`18 mm/módulo`) y margen de reserva (`20%`) para estimar metros de cable (envío a obra en unidad `m` múltiplos de `0,5 m` con modo sumar/reemplazar), exportación offline PNG y ficha PDF A4 (marca del instalador, tema claro imprimible, A4 apaisado en 18 mód.) y gate UX multi-viewport (`scripts/audit-ux.mjs`).
+- [ ] **Planos** *(próximo)*: soporte PDF para planos de obra, escala y colocación de símbolos eléctricos.
+- [ ] **Normativa**: registro de jurisdicción y checklist de revisión pendiente (sin reglas automáticas ni fórmulas inventadas hasta contar con cláusulas oficiales AEA 90364).
+- [ ] **Consolidación de Studio** *(retención SaaS, posterior)*: persistir tableros de Studio en PostgreSQL por `project_id`, unificar con el tablero rápido de `QuoteWizard` y agregar rótulos de circuito por térmica (`Luces`, `Tomas`, `Aire`) para que el PDF/PNG funcione como rotulado final de tablero en obra.
 
 ### Etapa 1 — Salida a internet y validación con 5–10 electricistas reales
 - **Multi-usuario / multi-tenant:** migrar de cuenta única (`owner`) a usuarios aislados (`user_id` en tablas, registro/login y recuperación de contraseña).

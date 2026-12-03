@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EmonPlan · Studio Paquete 2 (Recorridos manuales, escala DIN/metros y PNG/PDF)</title>
+  <style>
+    :root {
+      --bg: #edf3f4;
+      --surface: #ffffff;
+      --ink: #152835;
+      --muted: #455c66;
+      --border: #cddde0;
+      --accent: #102e3d;
+      --teal: #147a6f;
+      --teal-soft: #e3f4f1;
+      --amber: #97601d;
+      --amber-soft: #fdf4e7;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.55 system-ui, -apple-system, sans-serif; }
+    main { max-inline-size: 68rem; margin-inline: auto; padding: 1rem; }
+    header, section { padding: clamp(1rem, 3.5vw, 1.8rem); margin-block-end: 1rem; border-radius: .8rem; }
+    header { background: var(--accent); color: #fff; }
+    header p { color: #d3e5ea; margin-block: .35rem 0; }
+    .eyebrow { text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; font-weight: 700; color: #8ad6cb; }
+    section { background: var(--surface); border: 1px solid var(--border); }
+    h1, h2, h3 { line-height: 1.2; margin-block-start: 0; }
+    h2 { font-size: 1.25rem; margin-block-end: .75rem; }
+    p, li { max-inline-size: 76ch; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+    .box { border: 1px solid var(--border); border-radius: .6rem; padding: 1rem; background: #f9fcfc; }
+    .box.after { border-inline-start: 4px solid var(--teal); background: var(--teal-soft); }
+    .box.before { border-inline-start: 4px solid var(--amber); background: var(--amber-soft); }
+    .box h3 { font-size: 1rem; margin-block-end: .4rem; }
+    .mockup { background: #132c35; color: #e9f4f0; border-radius: .65rem; padding: 1rem; overflow-x: auto; }
+    .mockup-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; font-size: .9rem; color: #bfd4d4; margin-block-end: .75rem; }
+    .mockup svg { display: block; width: 100%; max-width: 720px; height: auto; margin-inline: auto; }
+    .caption { font-size: .88rem; color: #c4d7dc; margin-block: .65rem 0; }
+    table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+    th, td { text-align: start; padding: .55rem .6rem; border-block-end: 1px solid var(--border); vertical-align: top; }
+    thead th { background: #f2f7f8; font-weight: 700; }
+    .tag { display: inline-block; padding: .12rem .45rem; border-radius: 999px; font-size: .78rem; font-weight: 600; background: #e4eff1; color: #163b49; }
+    .roadmap { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; padding: 0; margin: .75rem 0 0; }
+    .roadmap li { padding: .35rem .7rem; border-radius: .45rem; border: 1px solid var(--border); font-size: .88rem; background: #f7fafb; color: var(--ink); }
+    .roadmap li.done { background: #dceee9; border-color: #96c7bc; color: #12493f; }
+    .roadmap li.current { background: var(--teal); color: #fff; border-color: var(--teal); font-weight: 700; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: #edf3f5; padding: .08rem .3rem; border-radius: 3px; }
+    .note { padding: .75rem 1rem; border-radius: .5rem; background: #f4f8f9; border: 1px solid var(--border); font-size: .92rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Ficha de paquete · EmonPlan Studio</p>
+    <h1>Studio Paquete 2: Recorridos ortogonales editables, escala DIN con metros de cable y exportación PNG/PDF</h1>
+    <p>Completa el editor de tableros con edición manual de quiebres por arrastre y panel accesible, estimación geométrica de metros de cable con envío opcional a obra, y descarga offline en PNG y ficha técnica PDF A4.</p>
+    <ul class="roadmap" aria-label="Secuencia acordada de paquetes">
+      <li class="done">1. Studio Paquete 1 (completado)</li>
+      <li class="current">2. Studio Paquete 2 (esta ficha)</li>
+      <li>3. Planos (PDF, escala, símbolos)</li>
+      <li>4. Normativa (jurisdicción + checklist)</li>
+    </ul>
+  </header>
+
+  <section>
+    <h2>1. Antes y después (ejemplo concreto)</h2>
+    <div class="grid-2">
+      <div class="box before">
+        <h3>Antes (Studio Paquete 1)</h3>
+        <ul>
+          <li>Todos los cables usan una única ruta automática fija; no se pueden esquivar otros tramos ni reordenar canaletas manualmente.</li>
+          <li>En <strong>Materiales</strong> los cables solo muestran cantidad de <em>tramos</em>, sin estimar metros ni sumarse al presupuesto de la obra.</li>
+          <li>Solo se puede respaldar el tablero en <code>JSON</code>; no hay imagen para enviar por WhatsApp ni ficha PDF para entregar en obra.</li>
+        </ul>
+      </div>
+      <div class="box after">
+        <h3>Después (Studio Paquete 2)</h3>
+        <ul>
+          <li>Al seleccionar un tramo en <strong>Conectar</strong>, cada segmento ortogonal muestra tiradores arrastrables (mouse y táctil) + botones accesibles para <strong>agregar/quitar quiebres</strong>, mover con teclado y <strong>restablecer ruta automática</strong>.</li>
+          <li>En <strong>Materiales</strong> se configura la <strong>escala física DIN</strong> (<code>18 mm/módulo</code> por defecto) y el <strong>margen de reserva</strong> (<code>20%</code> por defecto, 0–100%). Cada grupo de cable calcula metros geométricos y, con el checkbox <em>Incluir cables estimados (m)</em>, se suma a la obra redondeado hacia arriba a múltiplos de <code>0,5 m</code> en unidad <code>m</code>.</li>
+          <li>Botones <strong>Exportar PNG</strong> (diagrama limpio del tablero) y <strong>Exportar PDF</strong> (ficha A4 con encabezado, diagrama, tabla de componentes/cables y nota geométrica), 100% cliente y offline.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Maqueta visual · Recorrido ortogonal editable y estimación física</h2>
+    <div class="mockup" role="img" aria-label="Diagrama de tramo ortogonal editable con tiradores de arrastre y cálculo de metros">
+      <div class="mockup-head">
+        <strong>Modo Conectar · Tramo seleccionado con quiebre editable</strong>
+        <span>Escala 18 mm/mód · Margen 20% → 0,42 m (compra: 0,5 m)</span>
+      </div>
+      <svg viewBox="0 0 700 180" aria-hidden="true">
+        <rect x="8" y="8" width="684" height="164" rx="8" fill="#213842" stroke="#40616d" />
+        <!-- Piezas simplificadas -->
+        <rect x="46" y="76" width="110" height="72" rx="5" fill="#e7eeed" stroke="#50696d" />
+        <rect x="46" y="76" width="110" height="8" rx="3" fill="#97601d" />
+        <text x="101" y="116" text-anchor="middle" font-size="13" font-weight="700" fill="#18313a">Térmica 16A</text>
+        <circle cx="74" cy="64" r="9" fill="#e7eeed" stroke="#78979c" />
+        <text x="74" y="68" text-anchor="middle" font-size="10" font-weight="700" fill="#18313a">L1</text>
+
+        <rect x="466" y="76" width="110" height="72" rx="5" fill="#e7eeed" stroke="#50696d" />
+        <rect x="466" y="76" width="110" height="8" rx="3" fill="#136c71" />
+        <text x="521" y="116" text-anchor="middle" font-size="13" font-weight="700" fill="#18313a">Diferencial</text>
+        <circle cx="494" cy="64" r="9" fill="#e7eeed" stroke="#78979c" />
+        <text x="494" y="68" text-anchor="middle" font-size="10" font-weight="700" fill="#18313a">L</text>
+
+        <!-- Ruta automática (punteada) -->
+        <path d="M74 64 V26 H494 V64" fill="none" stroke="#8aa3ad" stroke-width="2" stroke-dasharray="6 4" />
+        <!-- Ruta editada con quiebre en Z -->
+        <path d="M74 64 V42 H290 V22 H494 V64" fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round" />
+        <path d="M74 64 V42 H290 V22 H494 V64" fill="none" stroke="#cd865c" stroke-width="3.5" stroke-linejoin="round" />
+
+        <!-- Tiradores arrastrables en segmentos ortogonales -->
+        <circle cx="182" cy="42" r="8" fill="#ffe2a8" stroke="#18313a" stroke-width="2" />
+        <text x="182" y="45" text-anchor="middle" font-size="9" font-weight="700" fill="#18313a">↕</text>
+        <circle cx="290" cy="32" r="8" fill="#ffe2a8" stroke="#18313a" stroke-width="2" />
+        <text x="290" y="35" text-anchor="middle" font-size="9" font-weight="700" fill="#18313a">↔</text>
+        <circle cx="392" cy="22" r="8" fill="#ffe2a8" stroke="#18313a" stroke-width="2" />
+        <text x="392" y="25" text-anchor="middle" font-size="9" font-weight="700" fill="#18313a">↕</text>
+
+        <text x="585" y="32" font-size="11" fill="#bfe3dc">--- automática</text>
+        <text x="585" y="50" font-size="11" fill="#ffe2a8">● tirador H/V</text>
+      </svg>
+      <p class="caption">Cada segmento interno del tramo seleccionado mantiene ortogonalidad estricta: los segmentos horizontales se desplazan en vertical (↕) y los verticales en horizontal (↔). Al agregar un quiebre se inserta un escalón ortogonal en Z editable desde el SVG o el panel.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Recorrido del instalador paso a paso</h2>
+    <ol>
+      <li><strong>Editar recorrido de un tramo.</strong> En modo <em>Conectar</em>, selecciona un tramo existente. Aparecen tiradores en cada segmento interno del cable y una sección <em>Recorrido</em> en el inspector derecho. Puede arrastrar los tiradores con mouse o dedo (respetando grilla y ortogonalidad) o usar los controles accesibles del inspector: <em>Agregar quiebre</em>, <em>Quitar último quiebre</em>, desplazar el segmento activo y <em>Restablecer ruta automática</em>. Cada arrastre o acción entra como un paso limpio en <em>Deshacer / Rehacer</em>.</li>
+      <li><strong>Mover una pieza conectada.</strong> Si vuelve a <em>Montar</em> y cambia la posición de una pieza que tenía tramos con quiebres manuales, Studio limpia los <code>waypoints</code> de los tramos conectados a esa pieza y vuelve a trazarlos automáticamente para evitar recorridos rotos (y <em>Deshacer</em> recupera la posición y los quiebres previos).</li>
+      <li><strong>Ajustar escala DIN y margen de reserva.</strong> En modo <em>Materiales</em>, ajusta <em>Escala DIN (mm/módulo)</em> (inicial <code>18</code>) y <em>Margen de reserva (%)</em> (inicial <code>20</code>). La tabla de <em>Cables</em> actualiza al instante la longitud geométrica estimada por color y sección y la longitud sugerida de compra (múltiplos de <code>0,5 m</code> hacia arriba). Los valores se guardan en el borrador local y en el JSON exportado.</li>
+      <li><strong>Sumar componentes y cables a la obra.</strong> En <em>Sumar al presupuesto</em>, selecciona la obra, decide si tildar <em>Incluir gabinete DIN</em> y <em>Incluir cables estimados (m)</em> (marcado por defecto si hay tramos) y pulsa <em>Sumar a obra</em>. Los cables se crean en <em>Mis precios</em> con categoría <code>Cables</code>, unidad <code>m</code> y <code>$0</code> si no existían (sin modificar precios existentes), y suman los metros redondeados a <code>0,5 m</code> al cómputo de la obra.</li>
+      <li><strong>Descargar PNG o PDF offline.</strong> Desde la barra de herramientas de Studio pulsa <em>Exportar PNG</em> para obtener una imagen limpia del tablero (título, rieles, piezas con especificación, bornes y cables con sus recorridos manuales) o <em>Exportar PDF</em> para descargar la ficha A4 con encabezado, diagrama, tabla de materiales/cables y aclaración geométrica no normativa.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>4. Cómo se implementará</h2>
+    <table>
+      <thead>
+        <tr><th>Capa / Archivo</th><th>Cambio mínimo previsto</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>frontend/src/studioExport.ts</code> <span class="tag">nuevo</span></td>
+          <td>
+            <ul>
+              <li>Generador de SVG autónomo del tablero completo (encabezado limpio, 1 o 2 rieles DIN, piezas vectoriales con especificación, bornes y todos los cables ortogonales con sus quiebres manuales y trazo verde/amarillo).</li>
+              <li>Conversión a <strong>PNG</strong> vía Canvas 2× (<code>blob</code> descargable <code>&lt;slug&gt;.png</code>).</li>
+              <li>Generador <strong>PDF 1.4</strong> 100% cliente sin dependencias externas: ficha A4 con texto seleccionable (codificación WinAnsi con tildes/ñ/²), diagrama embebido vía JPEG/DCTDecode, tabla de componentes y cables estimados, paginación automática si la tabla excede la hoja y pie con nota geométrica.</li>
+            </ul>
+          </td>
+        </tr>
+        <tr>
+          <td><code>frontend/src/Studio.tsx</code></td>
+          <td>
+            <ul>
+              <li>Extender <code>Segment</code> con <code>waypoints?: Array&lt;{x: number; y: number}&gt;</code> y <code>Draft</code> con <code>moduleMm?: number</code> (default <code>18</code>) y <code>reservePercent?: number</code> (default <code>20</code>). En <code>normalizeDraft</code> se omiten valores por defecto para retrocompatibilidad total con <code>emonplan.studio.v1</code>; en <code>exportJson</code> se incluyen explícitamente y en <code>parseDraft</code> se validan con estrictez.</li>
+              <li>Motor de polilíneas ortogonales (<code>wirePoints</code>, desplazamiento perpendicular de segmentos internos, inserción/eliminación de escalones en Z, saneo y reset automático al mover piezas conectadas).</li>
+              <li>Interacción pointer (mouse/touch) sobre el SVG con previsualización fluida y commit único en <code>pointerup</code> para <em>Deshacer/Rehacer</em>, más controles accesibles en el inspector de tramos.</li>
+              <li>Cálculo geométrico de longitud en mm: <code>Δx_mm = |dx| × (moduleMm / 100)</code> y <code>Δy_mm = |dy| × (moduleMm × 7.5 / 280)</code> (proporción física DIN 43880). Multiplicación por <code>1 + reservePercent / 100</code> y redondeo de compra <code>Math.ceil(m × 2) / 2</code> (mínimo <code>0,5 m</code>).</li>
+              <li>Integración opcional de cables en <code>syncToWork</code> (checkbox <em>Incluir cables estimados (m)</em>, categoría <code>Cables</code>, unidad <code>m</code>) y botones <em>Exportar PNG</em> y <em>Exportar PDF</em>.</li>
+            </ul>
+          </td>
+        </tr>
+        <tr>
+          <td><code>frontend/src/studio.css</code></td>
+          <td>Estilos para tiradores de segmento (tamaño táctil adecuado), controles del inspector de recorrido, campos de escala/margen en Materiales y botones de exportación en barra compacta responsiva.</td>
+        </tr>
+        <tr>
+          <td>Backend / PostgreSQL</td>
+          <td><strong>Sin migraciones ni endpoints nuevos.</strong> Se reutilizan <code>/api/materials</code> (<code>unit: 'm'</code>, <code>price_cents: 0</code>) y <code>/api/project-materials</code> (soporta decimales en <code>quantity</code> para múltiplos de <code>0,5 m</code>).</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="note"><strong>Regresión conocida y esperada:</strong> el test <code>SP1-04</code> de Paquete 1 verificaba que los cables quedaban excluidos al sumar a obra. En Paquete 2 se actualiza para verificar ambos casos: con el checkbox <em>Incluir cables estimados (m)</em> marcado (por defecto, envía cables en unidad <code>m</code>) y desmarcado (reproduce exactamente el envío solo de piezas DIN).</p>
+  </section>
+
+  <section>
+    <h2>5. Límites acordados (qué queda fuera de este paquete)</h2>
+    <ul>
+      <li><strong>Planos de planta (Paquete 3):</strong> soporte PDF de planos de obra, escala sobre plano y símbolos eléctricos.</li>
+      <li><strong>Normativa AEA 90364 (Paquete 4):</strong> jurisdicción y checklist de revisión pendiente. La estimación de metros de Studio Paquete 2 es estrictamente geométrica sobre el dibujo del tablero y no realiza cálculos de caída de tensión, corriente admisible ni validación normativa.</li>
+      <li><strong>Enrutamiento automático avanzado (A* / evasión automática de colisiones):</strong> los cables nacen con la ruta ortogonal base y el usuario ajusta manualmente los quiebres cuando lo necesita.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>6. Matriz de aceptación y verificaciones</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Precondiciones y datos de prueba</th>
+          <th>Acción</th>
+          <th>Resultado observable</th>
+          <th>Verificación</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>SP2-01</strong></td>
+          <td>Tablero con 2 piezas conectadas (intra-riel e inter-riel).</td>
+          <td>En <em>Conectar</em>, seleccionar el tramo, agregar un quiebre, arrastrar un segmento H y uno V (y usar botones de ajuste en panel), recargar; luego <em>Deshacer/Rehacer</em>, quitar quiebre y restablecer ruta automática.</td>
+          <td>La ruta mantiene estricta ortogonalidad (solo segmentos H/V), persiste en <code>localStorage</code> y JSON, <em>Deshacer/Rehacer</em> revierte cada edición completa y <em>Restablecer ruta automática</em> vuelve al trazado base.</td>
+          <td><span class="tag">Vitest</span> <span class="tag">Playwright Docker</span></td>
+        </tr>
+        <tr>
+          <td><strong>SP2-02</strong></td>
+          <td>Tramo con quiebres manuales conectado a Térmica en 1–2.</td>
+          <td>Ir a <em>Montar</em>, mover la Térmica a posición 3–4; revisar el tramo; luego pulsar <em>Deshacer</em>.</td>
+          <td>Al mover la pieza, los <code>waypoints</code> de sus tramos se restablecen a ruta automática sin quiebres rotos; <em>Deshacer</em> restaura tanto la posición original como los quiebres manuales.</td>
+          <td><span class="tag">Vitest</span> <span class="tag">Playwright Docker</span></td>
+        </tr>
+        <tr>
+          <td><strong>SP2-03</strong></td>
+          <td>Tablero con 2 tramos (Azul 2,5 mm² y Marrón 2,5 mm²) y un quiebre más largo.</td>
+          <td>Abrir <em>Materiales</em>, verificar valores por defecto (<code>18 mm/módulo</code>, <code>20%</code>), modificar escala a <code>22 mm/módulo</code> y margen a <code>35%</code>, probar valores inválidos (<code>0</code>, negativo, <code>150%</code>), exportar e importar JSON.</td>
+          <td>Los metros estimados aumentan al agrandar recorrido, escala o margen; los valores inválidos se rechazan con mensaje accesible sin corromper el estado; escala y margen persisten en <code>localStorage</code> y JSON.</td>
+          <td><span class="tag">Vitest</span> <span class="tag">Playwright Docker</span></td>
+        </tr>
+        <tr>
+          <td><strong>SP2-04</strong></td>
+          <td>Obra existente en PostgreSQL + tablero con piezas DIN y 2 tramos de cable (uno existente en <em>Mis precios</em> con precio <code>$800/m</code> y otro nuevo).</td>
+          <td>En <em>Materiales</em>, sumar a la obra con <em>Incluir cables estimados (m)</em> tildado; comprobar en la obra y en <em>Mis precios</em>; luego probar con el checkbox destildado en otra sincronización.</td>
+          <td>Con el checkbox tildado, los cables se suman en unidad <code>m</code> redondeados hacia arriba a múltiplos de <code>0,5 m</code>, conservando el precio previo <code>$800</code> y creando faltantes en categoría <code>Cables</code> con <code>$0</code>. Destildado, solo envía componentes DIN.</td>
+          <td><span class="tag">Vitest</span> <span class="tag">Playwright Docker</span></td>
+        </tr>
+        <tr>
+          <td><strong>SP2-05</strong></td>
+          <td>Tablero de 24 módulos con piezas con <code>spec</code> y cables con quiebres manuales.</td>
+          <td>Pulsar <em>Exportar PNG</em> y <em>Exportar PDF</em>; inspeccionar descargas reales en navegador real.</td>
+          <td><em>Exportar PNG</em> descarga un archivo PNG válido (cabecera <code>\x89PNG</code>, tamaño &gt; 0) con el diagrama; <em>Exportar PDF</em> descarga un PDF A4 válido (cabecera <code>%PDF-1.4</code>) con texto seleccionable del tablero, tabla de materiales/cables estimados y diagrama embebido, sin llamadas al backend.</td>
+          <td><span class="tag">Vitest</span> <span class="tag">Playwright Docker</span></td>
+        </tr>
+        <tr>
+          <td><strong>SP2-REG</strong></td>
+          <td>Borrador heredado de Paquete 1 / MVP sin <code>waypoints</code>, <code>moduleMm</code> ni <code>reservePercent</code> + suite completa del repositorio.</td>
+          <td>Ejecutar <code>go test</code> (en <code>golang:1.27-alpine</code>), <code>vitest</code>, <code>vite build</code> y auditoría Playwright real en Docker (escritorio <code>1280×720</code> y móvil táctil <code>390×844</code>: geometría DOM/SVG, scroll, sin errores de consola/red).</td>
+          <td>Retrocompatibilidad total con ST-01..ST-06 y SP1-01..SP1-05 (con extensión controlada de SP1-04), foco por teclado intacto, sin desbordes ni solapamientos en móvil ni escritorio.</td>
+          <td><span class="tag">go test</span> <span class="tag">Vitest</span> <span class="tag">Vite build</span> <span class="tag">Docker Playwright</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

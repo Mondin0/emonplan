@@ -18,8 +18,9 @@ const quotationColumns = [['project_name','Obra'], ['version','Versión'], ['tot
 const pageAliases: Record<string, string> = {Inicio: 'Trabajos', Obras: 'Trabajos', Studio: 'Studio avanzado', Tablero: 'Studio avanzado', Materiales: 'Mis precios', Lecciones: 'Capacitación', 'Más': 'Modo avanzado'};
 const defaultProfile: InstallerProfile = {business_name: '', phone: '', validity_days: 15};
 
-function activePrimary(page: string) {
+function activePrimary(page: string, fromWork = false) {
   if (page === 'Trabajos' || page === 'Nuevo presupuesto' || page === 'Trabajo') return 'Trabajos';
+  if (page === 'Studio avanzado' && fromWork) return 'Trabajos';
   if (page === 'Mis precios') return 'Mis precios';
   return 'Mis datos';
 }
@@ -43,13 +44,13 @@ return <AuthenticatedApp />;
 function AuthenticatedApp(){const [user,setUser]=useState(false),[page,setPage]=useState('Trabajos'),[rows,setRows]=useState<Row[]>([]),[form,setForm]=useState<Row>({}),[edit,setEdit]=useState<number|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[references,setReferences]=useState<Record<string,Row[]>>({}),[unifilarId,setUnifilarId]=useState<number|null>(null);const [schemeProject,setSchemeProject]=useState<Row|null>(null);const section=sections[page];
 const [currentWork,setCurrentWork]=useState<Work>();
 const [workClient,setWorkClient]=useState<Client>();
-const [studioWorkId,setStudioWorkId]=useState<number|undefined>();
+const [studioWork,setStudioWork]=useState<Work|undefined>();
 const [profile,setProfile]=useState<InstallerProfile>(defaultProfile);
 const [referenceIssue,setReferenceIssue]=useState(false);
 const [referenceAttempt,setReferenceAttempt]=useState(0);
 const workHeading=useRef<HTMLHeadingElement>(null);
 const columns = page === 'Presupuestos' ? quotationColumns : section?.fields;
-const currentPrimary = activePrimary(page);
+const currentPrimary = activePrimary(page, Boolean(studioWork));
 const focusedWorkPage = page === 'Trabajos' || page === 'Nuevo presupuesto' || page === 'Trabajo';
 const focusPageHeading = focusedWorkPage || ['Studio avanzado', 'Mis precios', 'Mis datos', 'Modo avanzado', 'Clientes', 'Capacitación'].includes(page);
 const usesReferences = !['Capacitación', 'Studio avanzado', 'Mis datos', 'Modo avanzado', 'Mis precios', 'Clientes', 'Unifilar', 'Esquemas'].includes(page);
@@ -63,7 +64,9 @@ useEffect(() => {
 }, [page, focusPageHeading, user]);
 
 function navigate(destination:string) {
-  setPage(pageAliases[destination] ?? destination);
+  const resolved = pageAliases[destination] ?? destination;
+  if (resolved !== 'Studio avanzado') setStudioWork(undefined);
+  setPage(resolved);
   setForm({});
   setEdit(null);
   setError('');
@@ -76,8 +79,11 @@ function openWork(work: Work, client?: Client) {
 }
 
 function openStudioForWork(work: Work) {
-  setStudioWorkId(work.id);
-  navigate('Studio avanzado');
+  setStudioWork(work);
+  setPage('Studio avanzado');
+  setForm({});
+  setEdit(null);
+  setError('');
 }
 
 function rememberCreatedWork(work: Work, client: Client) {
@@ -114,7 +120,7 @@ async function logout() {
     setRows([]);
     setCurrentWork(undefined);
     setWorkClient(undefined);
-    setStudioWorkId(undefined);
+    setStudioWork(undefined);
     setProfile(defaultProfile);
     setUnifilarId(null);
     setSchemeProject(null);
@@ -148,7 +154,7 @@ async function login(e:React.FormEvent<HTMLFormElement>){e.preventDefault();cons
 async function save(e:React.FormEvent){e.preventDefault();try{const body=Object.fromEntries(section.fields.map(([key,,type])=>[key,type==='number'?Number(form[key]):form[key]??(key==='status'?'pendiente':'')]));if(page==='Presupuestos') body.labor_cents=pesoCents(form.labor_cents);await api(section.path+(edit!==null?'/'+edit:''),{method:edit!==null?'PUT':'POST',body:JSON.stringify(body)});setForm({});setEdit(null);await load()}catch(e){setError(String(e))}}
 async function remove(id:number){if(!window.confirm('¿Eliminar este registro?'))return;try{await api(section.path+'/'+id,{method:'DELETE'});await load()}catch(e){setError(String(e))}}
 if(!user)return <main className="login"><h1>⚡ EmonPlan</h1><p>Presupuestos y tableros para electricistas</p><form onSubmit={login}><label>Usuario<input name="email" type="email" autoComplete="username" spellCheck={false} required/></label><label>Contraseña<input name="password" type="password" autoComplete="current-password" required/></label><button className="btn-cta">Ingresar</button></form>{error&&<p role="alert" className="error">{error}</p>}</main>;
-return <div className="layout"><aside><h1>⚡ EmonPlan</h1><nav aria-label="Principal">{primaryNav.map(item=><button key={item} className={currentPrimary===item?'active':''} aria-current={currentPrimary===item?'page':undefined} onClick={()=>navigate(item)}><NavIcon item={item}/><span>{item}</span></button>)}</nav><button className="desktop-logout" onClick={logout}>Cerrar sesión</button></aside><main><header>
+return <div className="layout"><aside><h1>⚡ EmonPlan</h1><nav aria-label="Principal">{primaryNav.map(item=><button key={item} className={currentPrimary===item?'active':''} aria-current={currentPrimary===item?'page':undefined} onClick={()=>navigate(item)}><NavIcon item={item}/><span>{item}</span></button>)}</nav><button className="desktop-logout" onClick={logout}>Cerrar sesión</button></aside><main className={page==='Studio avanzado'?'main-wide':undefined}><header>
 <p>{page==='Capacitación'?'EMONPLAN / CAPACITACIÓN':'EMONPLAN'}</p>
 <h2 ref={workHeading} tabIndex={focusPageHeading?-1:undefined}>{page==='Trabajo'?currentWork?.name:page==='Trabajos'?'Tus trabajos':page}</h2>
 </header>
@@ -156,7 +162,7 @@ return <div className="layout"><aside><h1>⚡ EmonPlan</h1><nav aria-label="Prin
   <p role="alert">No pudimos cargar todos los datos.</p>
   <button onClick={()=>setReferenceAttempt(attempt=>attempt+1)}>Volver a cargar</button>
 </div>}
-{error&&page!=='Capacitación'&&<p role="alert" className="error">{error}</p>}{section?<><section className="card"><h3>{edit===null?'Nuevo registro':'Editar registro'}</h3><form className="fields" onSubmit={save}>{section.fields.map(([key,label,type])=><label key={key}>{label}{key==='status'?<select name={key} value={form[key]??'pendiente'} onChange={e=>setForm({...form,[key]:e.target.value})}><option value="pendiente">Pendiente</option><option value="en ejecución">En ejecución</option><option value="finalizada">Finalizada</option></select>:key.endsWith('_id')?<select name={key} value={form[key]??''} required onChange={e=>setForm({...form,[key]:e.target.value})}><option value="">Seleccionar</option>{(references[({client_id:'clients',project_id:'projects',board_id:'boards',material_id:'materials'} as Record<string,string>)[key]]||[]).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select>:<input name={key} inputMode={key==='labor_cents'?'decimal':undefined} placeholder={key==='labor_cents'?'Ej. 15.000,25':undefined} type={type||'text'} step={type==='number'?'any':undefined} value={form[key]??''} onChange={e=>setForm({...form,[key]:e.target.value})} required={key==='name'||key.endsWith('_id')}/>}</label>)}<div><button type="submit">{edit===null?'Guardar':'Actualizar'}</button>{edit!==null&&<button type="button" onClick={()=>{setEdit(null);setForm({})}}>Cancelar</button>}</div></form></section><section className="card"><h3>Registros</h3>{loading?<p>Cargando…</p>:rows.length===0?<p>No hay registros todavía.</p>:<div className="table"><table><thead><tr>{page!=='Presupuestos'&&<th>ID</th>}{columns.map(([key,label])=><th key={key}>{label}</th>)}<th>Acciones</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}>{page!=='Presupuestos'&&<td>{row.id}</td>}{columns.map(([key])=><td key={key}>{key==='total_cents'?pesos.format(row[key]/100):String(row[key]??'')}</td>)}<td>{page==='Proyectos'&&<button aria-label={'Abrir obra '+row.name} onClick={()=>openWork(row as Work)}>Abrir obra</button>}{page==='Proyectos'&&<button aria-label={'Esquemas de '+row.name} onClick={()=>{setSchemeProject(row);setPage('Esquemas')}}>Esquemas</button>}{page==='Proyectos'&&<button aria-label={'Ver unifilar de '+row.name} onClick={()=>{setUnifilarId(row.id);setPage('Unifilar')}}>Ver unifilar</button>}{page!=='Presupuestos'&&<><button onClick={()=>{setForm(row);setEdit(row.id)}}>Editar</button><button onClick={()=>remove(row.id)}>Eliminar</button></>}{page==='Presupuestos'&&<a href={'/api/quotations/'+row.id+'/pdf'} target="_blank">PDF</a>}</td></tr>)}</tbody></table></div>}</section></>:page==='Studio avanzado'?<Studio api={api} initialWorkId={studioWorkId} onOpenWork={work=>openWork(work)}/>:page==='Mis precios'?<MaterialsView api={api}/>:page==='Clientes'?<ClientsView api={api} onBack={()=>navigate('Modo avanzado')}/>:page==='Mis datos'?<ProfileView api={api} initialProfile={profile} onSaved={setProfile} onOpenAdvanced={()=>navigate('Modo avanzado')} onLogout={logout}/>:page==='Modo avanzado'?<AdvancedView onNavigate={navigate} onBack={()=>navigate('Mis datos')}/>:page==='Capacitación'?<Lessons onNavigate={navigate}/>:page==='Trabajos'?<JobsList works={works} clients={clients} quotes={quotes} unavailable={referenceIssue} onNew={()=>{setCurrentWork(undefined);setWorkClient(undefined);navigate('Nuevo presupuesto')}} onOpen={openWork}/>:page==='Nuevo presupuesto'?<QuoteWizard key="new-quote" api={api} clients={clients} profile={profile} onWorkCreated={rememberCreatedWork} onWorkUpdated={rememberUpdatedWork} onClientUpdated={rememberUpdatedClient} onBackToJobs={()=>navigate('Trabajos')} onOpenStudio={openStudioForWork}/>
+{error&&page!=='Capacitación'&&<p role="alert" className="error">{error}</p>}{section?<><section className="card"><h3>{edit===null?'Nuevo registro':'Editar registro'}</h3><form className="fields" onSubmit={save}>{section.fields.map(([key,label,type])=><label key={key}>{label}{key==='status'?<select name={key} value={form[key]??'pendiente'} onChange={e=>setForm({...form,[key]:e.target.value})}><option value="pendiente">Pendiente</option><option value="en ejecución">En ejecución</option><option value="finalizada">Finalizada</option></select>:key.endsWith('_id')?<select name={key} value={form[key]??''} required onChange={e=>setForm({...form,[key]:e.target.value})}><option value="">Seleccionar</option>{(references[({client_id:'clients',project_id:'projects',board_id:'boards',material_id:'materials'} as Record<string,string>)[key]]||[]).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select>:<input name={key} inputMode={key==='labor_cents'?'decimal':undefined} placeholder={key==='labor_cents'?'Ej. 15.000,25':undefined} type={type||'text'} step={type==='number'?'any':undefined} value={form[key]??''} onChange={e=>setForm({...form,[key]:e.target.value})} required={key==='name'||key.endsWith('_id')}/>}</label>)}<div><button type="submit">{edit===null?'Guardar':'Actualizar'}</button>{edit!==null&&<button type="button" onClick={()=>{setEdit(null);setForm({})}}>Cancelar</button>}</div></form></section><section className="card"><h3>Registros</h3>{loading?<p>Cargando…</p>:rows.length===0?<p>No hay registros todavía.</p>:<div className="table"><table><thead><tr>{page!=='Presupuestos'&&<th>ID</th>}{columns.map(([key,label])=><th key={key}>{label}</th>)}<th>Acciones</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}>{page!=='Presupuestos'&&<td>{row.id}</td>}{columns.map(([key])=><td key={key}>{key==='total_cents'?pesos.format(row[key]/100):String(row[key]??'')}</td>)}<td>{page==='Proyectos'&&<button aria-label={'Abrir obra '+row.name} onClick={()=>openWork(row as Work)}>Abrir obra</button>}{page==='Proyectos'&&<button aria-label={'Esquemas de '+row.name} onClick={()=>{setSchemeProject(row);setPage('Esquemas')}}>Esquemas</button>}{page==='Proyectos'&&<button aria-label={'Ver unifilar de '+row.name} onClick={()=>{setUnifilarId(row.id);setPage('Unifilar')}}>Ver unifilar</button>}{page!=='Presupuestos'&&<><button onClick={()=>{setForm(row);setEdit(row.id)}}>Editar</button><button onClick={()=>remove(row.id)}>Eliminar</button></>}{page==='Presupuestos'&&<a href={'/api/quotations/'+row.id+'/pdf'} target="_blank">PDF</a>}</td></tr>)}</tbody></table></div>}</section></>:page==='Studio avanzado'?<Studio api={api} initialWorkId={studioWork?.id} initialWork={studioWork} profile={profile} onOpenWork={work=>openWork(work)}/>:page==='Mis precios'?<MaterialsView api={api}/>:page==='Clientes'?<ClientsView api={api} onBack={()=>navigate('Modo avanzado')}/>:page==='Mis datos'?<ProfileView api={api} initialProfile={profile} onSaved={setProfile} onOpenAdvanced={()=>navigate('Modo avanzado')} onLogout={logout}/>:page==='Modo avanzado'?<AdvancedView onNavigate={navigate} onBack={()=>navigate('Mis datos')}/>:page==='Capacitación'?<Lessons onNavigate={navigate}/>:page==='Trabajos'?<JobsList works={works} clients={clients} quotes={quotes} unavailable={referenceIssue} onNew={()=>{setCurrentWork(undefined);setWorkClient(undefined);navigate('Nuevo presupuesto')}} onOpen={openWork}/>:page==='Nuevo presupuesto'?<QuoteWizard key="new-quote" api={api} clients={clients} profile={profile} onWorkCreated={rememberCreatedWork} onWorkUpdated={rememberUpdatedWork} onClientUpdated={rememberUpdatedClient} onBackToJobs={()=>navigate('Trabajos')} onOpenStudio={openStudioForWork}/>
 :page==='Trabajo'&&currentWork?<QuoteWizard key={currentWork.id} api={api} clients={clients} profile={profile} initialWork={currentWork} initialClient={currentClient} onWorkCreated={rememberCreatedWork} onWorkUpdated={rememberUpdatedWork} onClientUpdated={rememberUpdatedClient} onBackToJobs={()=>navigate('Trabajos')} onOpenStudio={openStudioForWork}/>
 :page==='Planos'?<PlanImage projects={references.projects||[]}/>:page==='Esquemas'&&schemeProject?<SchemeEditor project={schemeProject.id} title={schemeProject.name} api={api} back={()=>setPage('Proyectos')}/>:<Unifilar project={unifilarId??0} onBack={()=>{setPage('Proyectos');setUnifilarId(null)}}/>}</main></div>}
 function PlanImage({projects}:{projects:Row[]}){

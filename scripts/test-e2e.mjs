@@ -148,7 +148,7 @@ try {
   assert.equal(await page.getByLabel('Color', {exact: true}).inputValue(), 'verde-amarillo');
   assert.equal(await page.getByLabel('Sección nominal (mm²)').inputValue(), '4');
   await studioMaterials(page).click();
-  const blueTramos = page.getByRole('row', {name: /^Azul.*2,5 mm².*2$/});
+  const blueTramos = page.getByRole('row', {name: /^Azul.*2,5 mm².*2\s+\d+,\d+\s*m/});
   assert.equal(await blueTramos.count(), 0);
   await lessonButton('Deshacer').focus();
   await page.keyboard.press('Enter');
@@ -194,15 +194,15 @@ try {
     assert.equal(await touchPage.getByTestId(/^studio-wire-/).count(), 1);
     await touchButton('Bornera PE, posición 1, PE superior → Bornera N, posición 4, N superior').waitFor();
     await studioMaterials(touchPage).tap();
-    await touchPage.getByRole('row', {name: /^Sin asignar.*Sin sección.*1$/}).waitFor();
+    await touchPage.getByRole('row', {name: /^Sin asignar.*Sin sección.*1\s+\d+,\d+\s*m/}).waitFor();
     await touchButton('Deshacer').tap();
-    await touchPage.getByRole('row', {name: /^Sin asignar.*Sin sección.*2$/}).waitFor();
+    await touchPage.getByRole('row', {name: /^Sin asignar.*Sin sección.*2\s+\d+,\d+\s*m/}).waitFor();
     await touchButton('Rehacer').tap();
-    await touchPage.getByRole('row', {name: /^Sin asignar.*Sin sección.*1$/}).waitFor();
+    await touchPage.getByRole('row', {name: /^Sin asignar.*Sin sección.*1\s+\d+,\d+\s*m/}).waitFor();
     await touchButton('Deshacer').tap();
     const earthRow = touchPage.getByRole('row', {name: /^Bornera PE.*1 módulo.*1$/});
     const neutralRow = touchPage.getByRole('row', {name: /^Bornera N.*1 módulo.*1$/});
-    const twoWires = touchPage.getByRole('row', {name: /^Sin asignar.*Sin sección.*2$/});
+    const twoWires = touchPage.getByRole('row', {name: /^Sin asignar.*Sin sección.*2\s+\d+,\d+\s*m/});
     await touchButton('Montar').tap();
     await touchButton('Mover Bornera PE, posición 1').tap();
     await touchButton('Quitar Bornera PE').tap();
@@ -869,6 +869,13 @@ try {
   await lessonButton('Térmica 16A, posición 1, L1 superior').click();
   await lessonButton('Bornera N, posición 13, N superior').click();
   await page.getByTestId('studio-wire-0').waitFor();
+  await page.getByLabel('Color', { exact: true }).selectOption('azul');
+  await page.getByLabel('Sección nominal (mm²)').fill('2.5');
+  await page.getByLabel('Sección nominal (mm²)').press('Enter');
+  const routeBeforeBend = await page.getByTestId('studio-wire-0').getAttribute('d');
+  await lessonButton('Agregar quiebre').click();
+  const routeAfterBend = await page.getByTestId('studio-wire-0').getAttribute('d');
+  assert.notEqual(routeAfterBend, routeBeforeBend);
 
   await cabinetSelect.selectOption('12');
   assert.equal(await cabinetSelect.inputValue(), '24');
@@ -880,6 +887,22 @@ try {
   ]);
   const jsonText = readFileSync(await jsonDownload.path(), 'utf8');
   assert.equal(JSON.parse(jsonText).cabinet, 24);
+  assert.equal(JSON.parse(jsonText).moduleMm, 18);
+  assert.equal(JSON.parse(jsonText).reservePercent, 20);
+
+  const [pngDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    lessonButton('Exportar PNG').click(),
+  ]);
+  const pngBytes = readFileSync(await pngDownload.path());
+  assert.deepEqual(Array.from(pngBytes.subarray(0, 4)), [0x89, 0x50, 0x4e, 0x47]);
+
+  const [pdfDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    lessonButton('Exportar PDF').click(),
+  ]);
+  const pdfBytes = readFileSync(await pdfDownload.path());
+  assert.equal(pdfBytes.subarray(0, 8).toString('ascii'), '%PDF-1.4');
 
   const importInput = page.getByLabel('Importar JSON', { exact: true });
   await importInput.setInputFiles({ name: 'roto.json', mimeType: 'application/json', buffer: Buffer.from('{roto') });
@@ -894,6 +917,7 @@ try {
   await studioMaterials(page).click();
   await page.getByRole('row', { name: /^Térmica 16A.*2 módulos.*2$/ }).waitFor();
   await page.getByRole('row', { name: /^Descargador DPS.*2 módulos.*1$/ }).waitFor();
+  await page.getByRole('row', { name: /^Azul.*2,5 mm².*1\s+\d+,\d+\s*m/ }).waitFor();
   const targetWorkSelect = page.getByLabel('Obra de destino', { exact: true });
   await targetWorkSelect.locator('option').filter({ hasText: 'Proyecto E2E' }).waitFor({ state: 'attached' });
   await targetWorkSelect.selectOption(String(project));
@@ -908,11 +932,16 @@ try {
   assert.equal(Number(projectLinesAfter.find(row => row.material_id === preExistingMat.id).quantity), 3);
   const dpsMat = allMatsAfter.find(row => row.name === 'Descargador DPS');
   const cabinetMat = allMatsAfter.find(row => row.name === 'Gabinete DIN 24 módulos');
+  const cableMat = allMatsAfter.find(row => row.name === 'Cable unipolar 2,5 mm² (Azul)');
   assert.equal(dpsMat.price_cents, 0);
   assert.equal(cabinetMat.price_cents, 0);
+  assert.equal(cableMat.category, 'Cables');
+  assert.equal(cableMat.unit, 'm');
+  assert.equal(cableMat.price_cents, 0);
   assert.equal(Number(projectLinesAfter.find(row => row.material_id === dpsMat.id).quantity), 1);
   assert.equal(Number(projectLinesAfter.find(row => row.material_id === cabinetMat.id).quantity), 1);
-  assert.equal(allMatsAfter.some(row => /cable.*sin asignar|tramo/i.test(row.name)), false);
+  const cableQty = Number(projectLinesAfter.find(row => row.material_id === cableMat.id).quantity);
+  assert.ok(cableQty >= 0.5 && (cableQty * 2) % 1 === 0);
 
   execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'stop'], { stdio: 'inherit' });
   execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'up', '-d', '--wait', '--wait-timeout', '180'], { stdio: 'inherit' });

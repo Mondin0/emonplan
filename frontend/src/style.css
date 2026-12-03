@@ -13,6 +13,10 @@ select{font:inherit;display:block;width:100%;min-block-size:48px;padding:.7rem .
 .lesson-catalog { display: grid; gap: .25rem; list-style: none; margin: 0; padding: 0; }
 .lesson-catalog button { width: 100%; text-align: start; color: #173f38; background: #eef5f2; }
 .lesson-article > p { max-width: 68ch; line-height: 1.55; }
+.layout main.main-wide { max-width: 1440px; padding: 1.15rem 1.5rem; }
+@media (max-width: 700px) {
+  .layout main.main-wide { padding: .75rem .85rem calc(5.75rem + env(safe-area-inset-bottom, 0px)); }
+}
 .lesson-position { margin-block: 1rem .25rem; font-size: .9rem; color: #415f57; }
 .lesson-position + h3 { margin-block: .25rem .75rem; }
 .lesson-back { background: #eef5f2; color: #173f38; }

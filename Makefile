@@ -1,4 +1,4 @@
-.PHONY: setup up down logs doctor test test-integration test-e2e dev
+.PHONY: setup up down logs doctor test test-integration test-e2e audit-ux dev
 setup:
 	sh scripts/setup.sh
 up:
@@ -21,3 +21,5 @@ test-integration:
 	cd backend && go test ./... -run 'TestPlanImagePostgres|TestUnifilarPostgres' -count=1 -v
 test-e2e:
 	sh scripts/test-e2e.sh
+audit-ux:
+	node scripts/audit-ux.mjs

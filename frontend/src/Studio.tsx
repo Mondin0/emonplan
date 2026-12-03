@@ -1,5 +1,11 @@
-import {useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type CSSProperties} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type CSSProperties, type PointerEvent as ReactPointerEvent} from 'react';
 import type {Api, Work} from './Works';
+import {
+  exportBoardPdfBlob,
+  exportBoardPngBlob,
+  slugifyBoardName,
+  type ExportBoardData,
+} from './studioExport';
 import './studio.css';
 
 const draftKey = 'emonplan.studio.v1';
@@ -10,6 +16,12 @@ const cabinetConfigs = {
   24: {label: '24 módulos (2 rieles × 12)', columns: 12, rows: 2},
 } as const;
 type CabinetSize = keyof typeof cabinetConfigs;
+
+const DEFAULT_MODULE_MM = 18;
+const DEFAULT_RESERVE_PERCENT = 20;
+const MIN_MODULE_MM = 5;
+const MAX_MODULE_MM = 100;
+const MAX_WAYPOINTS = 20;
 
 const breakerSpecs = ['10A', '16A', '20A', '25A', '32A', '40A', '63A'] as const;
 const differentialSpecs = ['25A 30mA', '40A 30mA', '63A 30mA'] as const;
@@ -40,9 +52,10 @@ type Supply = 'monofasico' | 'trifasico';
 type MountedPart = {id: number; kind: Kind; position: number; spec?: string};
 type Side = 'top' | 'bottom';
 type Endpoint = {componentId: number; terminal: string; side?: Side};
-type Segment = {from: Endpoint; to: Endpoint; color: keyof typeof wireColors; section: number | null};
+type Point = {x: number; y: number};
+type Segment = {from: Endpoint; to: Endpoint; color: keyof typeof wireColors; section: number | null; waypoints?: Point[]};
 type Board = {components: MountedPart[]; segments: Segment[]};
-type Draft = Board & {name: string; supply: Supply; cabinet?: CabinetSize};
+type Draft = Board & {name: string; supply: Supply; cabinet?: CabinetSize; moduleMm?: number; reservePercent?: number};
 type Selection = {kind: Kind} | {part: MountedPart};
 type Mode = 'montar' | 'conectar' | 'materiales';
 
@@ -56,6 +69,18 @@ const RAIL_STRIDE = RAIL_WIRING_HEIGHT + RAIL_POSITION_HEIGHT;
 
 function effectiveCabinet(cabinet?: CabinetSize): CabinetSize {
   return cabinet === 18 || cabinet === 24 ? cabinet : 12;
+}
+
+function effectiveModuleMm(value?: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= MIN_MODULE_MM && value <= MAX_MODULE_MM
+    ? value
+    : DEFAULT_MODULE_MM;
+}
+
+function effectiveReservePercent(value?: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
+    ? value
+    : DEFAULT_RESERVE_PERCENT;
 }
 
 function railOf(position: number, cabinet: CabinetSize) {
@@ -74,6 +99,16 @@ function partDisplayName(part: Pick<MountedPart, 'kind' | 'spec'>) {
   return part.spec ? `${catalog[part.kind].name} ${part.spec}` : catalog[part.kind].name;
 }
 
+function partCompactName(part: Pick<MountedPart, 'kind' | 'spec'>) {
+  if (catalog[part.kind].width === 1) {
+    if (part.kind === 'breaker1p') return part.spec ? `T1P ${part.spec}` : 'T1P';
+    if (part.kind === 'busbar') return 'Peine';
+    if (part.kind === 'neutral') return 'N';
+    if (part.kind === 'earth') return 'PE';
+  }
+  return partDisplayName(part);
+}
+
 function sameEndpoint(a: Endpoint, b: Endpoint) {
   return a.componentId === b.componentId && a.terminal === b.terminal &&
     (a.side ?? 'top') === (b.side ?? 'top');
@@ -87,36 +122,220 @@ function terminalPosition(part: MountedPart, terminal: string) {
   return part.position + catalog[part.kind].terminals.findIndex(name => name === terminal);
 }
 
-function wirePath(segment: Segment, parts: Map<number, MountedPart>, cabinet: CabinetSize, index = 0) {
-  const {from, to} = segment;
-  const fromPart = parts.get(from.componentId)!;
-  const toPart = parts.get(to.componentId)!;
-  const fromPos = terminalPosition(fromPart, from.terminal);
-  const toPos = terminalPosition(toPart, to.terminal);
-  const x1 = 100 * colOf(fromPos, cabinet) - 50;
-  const x2 = 100 * colOf(toPos, cabinet) - 50;
+function endpointCoords(endpoint: Endpoint, parts: Map<number, MountedPart>, cabinet: CabinetSize): Point {
+  const part = parts.get(endpoint.componentId)!;
+  const pos = terminalPosition(part, endpoint.terminal);
+  const x = 100 * colOf(pos, cabinet) - 50;
+  const railOffset = railOf(pos, cabinet) * RAIL_STRIDE;
+  const y = railOffset + (endpoint.side === 'bottom' ? 248 : 32);
+  return {x, y};
+}
+
+function autoWaypoints(segment: Segment, parts: Map<number, MountedPart>, cabinet: CabinetSize, index = 0): Point[] {
+  const start = endpointCoords(segment.from, parts, cabinet);
+  const end = endpointCoords(segment.to, parts, cabinet);
+  const fromPos = terminalPosition(parts.get(segment.from.componentId)!, segment.from.terminal);
+  const toPos = terminalPosition(parts.get(segment.to.componentId)!, segment.to.terminal);
   const railOffset1 = railOf(fromPos, cabinet) * RAIL_STRIDE;
   const railOffset2 = railOf(toPos, cabinet) * RAIL_STRIDE;
-  const y1 = railOffset1 + (from.side === 'bottom' ? 248 : 32);
-  const y2 = railOffset2 + (to.side === 'bottom' ? 248 : 32);
   const laneDelta = (index % 3) * 5;
-  const lane1 = railOffset1 + (from.side === 'bottom' ? 275 - laneDelta : 5 + laneDelta);
-  const lane2 = railOffset2 + (to.side === 'bottom' ? 275 - laneDelta : 5 + laneDelta);
-  if (y1 === y2) return `M${x1} ${y1}V${lane1}H${x2}V${y2}`;
+  const lane1 = railOffset1 + (segment.from.side === 'bottom' ? 275 - laneDelta : 5 + laneDelta);
+  const lane2 = railOffset2 + (segment.to.side === 'bottom' ? 275 - laneDelta : 5 + laneDelta);
+  if (start.y === end.y) {
+    return [{x: start.x, y: lane1}, {x: end.x, y: lane1}];
+  }
   const trunkOffsets = [0, 4, -4, 8];
   const trunkX = -12 + trunkOffsets[index % trunkOffsets.length];
-  return `M${x1} ${y1}V${lane1}H${trunkX}V${lane2}H${x2}V${y2}`;
+  return [
+    {x: start.x, y: lane1},
+    {x: trunkX, y: lane1},
+    {x: trunkX, y: lane2},
+    {x: end.x, y: lane2},
+  ];
+}
+
+function wireWaypoints(segment: Segment, parts: Map<number, MountedPart>, cabinet: CabinetSize, index = 0): Point[] {
+  return segment.waypoints && segment.waypoints.length >= 2
+    ? segment.waypoints
+    : autoWaypoints(segment, parts, cabinet, index);
+}
+
+function wirePoints(
+  segment: Segment,
+  parts: Map<number, MountedPart>,
+  cabinet: CabinetSize,
+  index = 0,
+  overrideWaypoints?: Point[],
+): Point[] {
+  const start = endpointCoords(segment.from, parts, cabinet);
+  const end = endpointCoords(segment.to, parts, cabinet);
+  const inner = overrideWaypoints ?? wireWaypoints(segment, parts, cabinet, index);
+  return [start, ...inner, end];
+}
+
+function pointsToPath(points: Point[]): string {
+  if (points.length === 0) return '';
+  let d = `M${points[0].x} ${points[0].y}`;
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    if (curr.x === prev.x) d += `V${curr.y}`;
+    else if (curr.y === prev.y) d += `H${curr.x}`;
+    else d += `L${curr.x} ${curr.y}`;
+  }
+  return d;
+}
+
+function isOrthogonalRoute(start: Point, waypoints: Point[], end: Point): boolean {
+  if (waypoints.length < 2 || waypoints.length > MAX_WAYPOINTS || waypoints.length % 2 !== 0) return false;
+  const full = [start, ...waypoints, end];
+  for (let i = 1; i < full.length; i++) {
+    const dx = Math.abs(full[i].x - full[i - 1].x);
+    const dy = Math.abs(full[i].y - full[i - 1].y);
+    if (dx > 0.01 && dy > 0.01) return false;
+  }
+  return true;
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function snapCoord(value: number, step = 4) {
+  return Math.round(value / step) * step;
+}
+
+function moveOrthogonalSegment(
+  waypoints: Point[],
+  segIndex: number,
+  targetCoord: number,
+  svgWidth: number,
+  svgHeight: number,
+): Point[] {
+  if (segIndex < 0 || segIndex >= waypoints.length - 1) return waypoints;
+  const isHorizontal = segIndex % 2 === 0;
+  const next = waypoints.map(pt => ({...pt}));
+  if (isHorizontal) {
+    const y = clamp(Math.round(targetCoord), 4, svgHeight - 4);
+    next[segIndex].y = y;
+    next[segIndex + 1].y = y;
+  } else {
+    const x = clamp(Math.round(targetCoord), -32, svgWidth + 32);
+    next[segIndex].x = x;
+    next[segIndex + 1].x = x;
+  }
+  return next;
+}
+
+function addOrthogonalBend(waypoints: Point[], activeSegIndex: number, svgWidth: number, svgHeight: number): Point[] {
+  if (waypoints.length + 2 > MAX_WAYPOINTS) return waypoints;
+  let targetIdx = activeSegIndex >= 0 && activeSegIndex < waypoints.length - 1 && activeSegIndex % 2 === 0
+    ? activeSegIndex
+    : 0;
+  const currentSpan = targetIdx < waypoints.length - 1 ? Math.abs(waypoints[targetIdx + 1].x - waypoints[targetIdx].x) : 0;
+  if (activeSegIndex % 2 !== 0 || activeSegIndex >= waypoints.length - 1 || currentSpan < 160) {
+    let bestSpan = currentSpan;
+    for (let i = 0; i < waypoints.length - 1; i += 2) {
+      const span = Math.abs(waypoints[i + 1].x - waypoints[i].x);
+      if (span > bestSpan) {
+        bestSpan = span;
+        targetIdx = i;
+      }
+    }
+  }
+  const a = waypoints[targetIdx];
+  const b = waypoints[targetIdx + 1];
+  let midX = snapCoord((a.x + b.x) / 2, 4);
+  if (Math.abs(a.x - b.x) < 24) {
+    midX = clamp(a.x + 48 <= svgWidth + 24 ? a.x + 48 : a.x - 48, -28, svgWidth + 28);
+  }
+  const nextY = a.y + 36 <= svgHeight - 8 ? a.y + 36 : Math.max(4, a.y - 36);
+  return [
+    ...waypoints.slice(0, targetIdx + 1),
+    {x: midX, y: a.y},
+    {x: midX, y: nextY},
+    {x: b.x, y: nextY},
+    ...waypoints.slice(targetIdx + 2),
+  ];
+}
+
+function removeLastOrthogonalBend(waypoints: Point[], minWaypoints: number): Point[] {
+  if (waypoints.length - 2 < minWaypoints || waypoints.length < 4) return waypoints;
+  // Para tramos inter-riel o superior→inferior (minWaypoints = 4), preservar el canal vertical
+  // más largo (troncal) y colapsar el escalón Z más corto para no atravesar piezas.
+  if (minWaypoints >= 4 && waypoints.length >= 6) {
+    const len = waypoints.length;
+    const lowerV = Math.abs(waypoints[len - 2].y - waypoints[len - 3].y);
+    const upperV = Math.abs(waypoints[len - 4].y - waypoints[len - 5].y);
+    if (upperV < lowerV) {
+      const idx = len - 6;
+      const prefix = waypoints.slice(0, idx + 1);
+      const keepY = waypoints[idx].y;
+      const trunkX = waypoints[idx + 3].x;
+      const tail = waypoints.slice(idx + 4);
+      return [...prefix, {x: trunkX, y: keepY}, ...tail];
+    }
+  }
+  const keepPrefix = waypoints.slice(0, waypoints.length - 3);
+  const anchorPrev = waypoints[waypoints.length - 4];
+  const anchorLast = waypoints[waypoints.length - 1];
+  return [...keepPrefix, {x: anchorLast.x, y: anchorPrev.y}];
+}
+
+function segmentLengthMeters(points: Point[], moduleMm: number, reservePercent: number): number {
+  const mmPerUnitX = moduleMm / 100;
+  const mmPerUnitY = (moduleMm * 7.5) / RAIL_WIRING_HEIGHT;
+  let totalMm = 0;
+  for (let i = 1; i < points.length; i++) {
+    totalMm += Math.abs(points[i].x - points[i - 1].x) * mmPerUnitX;
+    totalMm += Math.abs(points[i].y - points[i - 1].y) * mmPerUnitY;
+  }
+  return (totalMm * (1 + reservePercent / 100)) / 1000;
+}
+
+function roundPurchaseMeters(meters: number): number {
+  return Math.max(0.5, Math.ceil(meters * 2 - 1e-9) / 2);
+}
+
+function formatMeters(value: number, decimals = 2): string {
+  return `${value.toFixed(decimals).replace('.', ',')} m`;
+}
+
+const wireShortColors: Record<keyof typeof wireColors, string> = {
+  ninguno: '',
+  marron: 'Marrón',
+  negro: 'Negro',
+  rojo: 'Rojo',
+  azul: 'Azul',
+  'verde-amarillo': 'Verde/amarillo',
+};
+
+function cableMaterialName(color: keyof typeof wireColors, section: number): string {
+  const secPart = `${String(section).replace('.', ',')} mm²`;
+  const colorPart = wireShortColors[color];
+  return colorPart ? `Cable unipolar ${secPart} (${colorPart})` : `Cable unipolar ${secPart}`;
 }
 
 function normalizeDraft(draft: Draft): Draft {
   const cabinet = effectiveCabinet(draft.cabinet);
+  const moduleMm = effectiveModuleMm(draft.moduleMm);
+  const reservePercent = effectiveReservePercent(draft.reservePercent);
   const components = draft.components.map(part => {
     const clean: MountedPart = {id: part.id, kind: part.kind, position: part.position};
     if (part.spec) clean.spec = part.spec;
     return clean;
   });
-  const base: Draft = {name: draft.name, supply: draft.supply, components, segments: draft.segments};
+  const segments = draft.segments.map(seg => {
+    const clean: Segment = {from: seg.from, to: seg.to, color: seg.color, section: seg.section};
+    if (seg.waypoints && seg.waypoints.length >= 2) {
+      clean.waypoints = seg.waypoints.map(pt => ({x: Math.round(pt.x), y: Math.round(pt.y)}));
+    }
+    return clean;
+  });
+  const base: Draft = {name: draft.name, supply: draft.supply, components, segments};
   if (cabinet !== 12) base.cabinet = cabinet;
+  if (moduleMm !== DEFAULT_MODULE_MM) base.moduleMm = moduleMm;
+  if (reservePercent !== DEFAULT_RESERVE_PERCENT) base.reservePercent = reservePercent;
   return base;
 }
 
@@ -131,7 +350,15 @@ function parseDraft(raw: unknown, {strictSegments}: {strictSegments: boolean}): 
   if (data.cabinet !== undefined && data.cabinet !== 12 && data.cabinet !== 18 && data.cabinet !== 24) {
     throw new Error('Gabinete inválido');
   }
+  if (data.moduleMm !== undefined && (typeof data.moduleMm !== 'number' || !Number.isFinite(data.moduleMm) || data.moduleMm < MIN_MODULE_MM || data.moduleMm > MAX_MODULE_MM)) {
+    throw new Error('Escala DIN inválida');
+  }
+  if (data.reservePercent !== undefined && (typeof data.reservePercent !== 'number' || !Number.isFinite(data.reservePercent) || data.reservePercent < 0 || data.reservePercent > 100)) {
+    throw new Error('Margen de reserva inválido');
+  }
   const cabinet: CabinetSize = data.cabinet === 18 || data.cabinet === 24 ? data.cabinet : 12;
+  const moduleMm = data.moduleMm === undefined ? DEFAULT_MODULE_MM : data.moduleMm;
+  const reservePercent = data.reservePercent === undefined ? DEFAULT_RESERVE_PERCENT : data.reservePercent;
   const occupied = new Set<number>();
   const parts = new Map<number, MountedPart>();
   const cleanComponents: MountedPart[] = [];
@@ -188,18 +415,42 @@ function parseDraft(raw: unknown, {strictSegments}: {strictSegments: boolean}): 
       if (strictSegments) throw new Error('Tramo inválido');
       continue;
     }
-    segments.push({
+    let waypoints: Point[] | undefined;
+    if (seg.waypoints !== undefined) {
+      const validPoints = Array.isArray(seg.waypoints) && seg.waypoints.every(pt =>
+        !!pt && typeof pt === 'object' &&
+        typeof (pt as Point).x === 'number' && Number.isFinite((pt as Point).x) &&
+        typeof (pt as Point).y === 'number' && Number.isFinite((pt as Point).y),
+      );
+      if (validPoints) {
+        const parsedPts = (seg.waypoints as Point[]).map(pt => ({x: Math.round(pt.x), y: Math.round(pt.y)}));
+        const start = endpointCoords(seg.from as Endpoint, parts, cabinet);
+        const end = endpointCoords(seg.to as Endpoint, parts, cabinet);
+        if (isOrthogonalRoute(start, parsedPts, end)) {
+          waypoints = parsedPts;
+        } else if (strictSegments) {
+          throw new Error('Recorrido no ortogonal');
+        }
+      } else if (strictSegments) {
+        throw new Error('Waypoints inválidos');
+      }
+    }
+    const cleanSeg: Segment = {
       from: seg.from as Endpoint,
       to: seg.to as Endpoint,
       color: seg.color as keyof typeof wireColors,
       section: seg.section as number | null,
-    });
+    };
+    if (waypoints) cleanSeg.waypoints = waypoints;
+    segments.push(cleanSeg);
   }
 
   const draft = normalizeDraft({
     name: data.name,
     supply: data.supply,
     cabinet,
+    moduleMm,
+    reservePercent,
     components: cleanComponents,
     segments,
   });
@@ -269,25 +520,79 @@ function groupComponents(components: MountedPart[]) {
   return Array.from(groups.values());
 }
 
+type CableGroup = {
+  key: string;
+  color: keyof typeof wireColors;
+  section: number | null;
+  count: number;
+  estimatedMeters: number;
+  purchaseMeters: number;
+};
+
+function groupCables(
+  segments: Segment[],
+  parts: Map<number, MountedPart>,
+  cabinet: CabinetSize,
+  moduleMm: number,
+  reservePercent: number,
+): CableGroup[] {
+  const groups = new Map<string, {color: keyof typeof wireColors; section: number | null; count: number; estimatedMeters: number}>();
+  segments.forEach((seg, index) => {
+    const key = `${seg.color}:${seg.section}`;
+    const pts = wirePoints(seg, parts, cabinet, index);
+    const meters = segmentLengthMeters(pts, moduleMm, reservePercent);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.estimatedMeters += meters;
+    } else {
+      groups.set(key, {color: seg.color, section: seg.section, count: 1, estimatedMeters: meters});
+    }
+  });
+  return Array.from(groups.entries()).map(([key, item]) => ({
+    key,
+    color: item.color,
+    section: item.section,
+    count: item.count,
+    estimatedMeters: item.estimatedMeters,
+    purchaseMeters: roundPurchaseMeters(item.estimatedMeters),
+  }));
+}
+
 function Materials({
   components,
   segments,
+  parts,
   cabinet,
+  moduleMm,
+  reservePercent,
+  onUpdatePhysical,
   api,
   initialWorkId,
   onOpenWork,
-}: Board & {cabinet: CabinetSize; api?: Api; initialWorkId?: number; onOpenWork?: (work: Work) => void}) {
+}: Board & {
+  parts: Map<number, MountedPart>;
+  cabinet: CabinetSize;
+  moduleMm: number;
+  reservePercent: number;
+  onUpdatePhysical: (changes: {moduleMm?: number; reservePercent?: number}) => void;
+  api?: Api;
+  initialWorkId?: number;
+  onOpenWork?: (work: Work) => void;
+}) {
   const pieces = groupComponents(components);
-  const wires = new Map<string, Pick<Segment, 'color' | 'section'> & {count: number}>();
-  for (const {color, section} of segments) {
-    const key = `${color}:${section}`;
-    wires.set(key, {color, section, count: (wires.get(key)?.count ?? 0) + 1});
-  }
+  const cables = groupCables(segments, parts, cabinet, moduleMm, reservePercent);
+  const totalEstimatedMeters = cables.reduce((sum, item) => sum + item.estimatedMeters, 0);
+  const totalPurchaseMeters = cables.reduce((sum, item) => sum + item.purchaseMeters, 0);
 
+  const [scaleEdit, setScaleEdit] = useState<{value: string; invalid: boolean} | null>(null);
+  const [reserveEdit, setReserveEdit] = useState<{value: string; invalid: boolean} | null>(null);
   const [works, setWorks] = useState<Work[]>([]);
   const [worksLoaded, setWorksLoaded] = useState(false);
   const [selectedWorkId, setSelectedWorkId] = useState(initialWorkId ? String(initialWorkId) : '');
   const [includeCabinet, setIncludeCabinet] = useState(true);
+  const [includeCables, setIncludeCables] = useState(true);
+  const [syncMode, setSyncMode] = useState<'add' | 'replace'>('add');
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
   const [syncError, setSyncError] = useState('');
@@ -313,14 +618,45 @@ function Materials({
     return () => controller.abort();
   }, [api]);
 
-  const canSend = pieces.length > 0 || includeCabinet;
+  function confirmScale() {
+    if (!scaleEdit) return;
+    const raw = scaleEdit.value.trim().replace(',', '.');
+    const parsed = Number(raw);
+    if (!/^\d*\.?\d+$/.test(raw) || !Number.isFinite(parsed) || parsed < MIN_MODULE_MM || parsed > MAX_MODULE_MM) {
+      if (!scaleEdit.invalid) setScaleEdit({value: scaleEdit.value, invalid: true});
+      return;
+    }
+    setScaleEdit(null);
+    if (parsed !== moduleMm) onUpdatePhysical({moduleMm: parsed});
+  }
+
+  function confirmReserve() {
+    if (!reserveEdit) return;
+    const raw = reserveEdit.value.trim().replace(',', '.');
+    const parsed = Number(raw);
+    if (!/^\d*\.?\d+$/.test(raw) || !Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+      if (!reserveEdit.invalid) setReserveEdit({value: reserveEdit.value, invalid: true});
+      return;
+    }
+    setReserveEdit(null);
+    if (parsed !== reservePercent) onUpdatePhysical({reservePercent: parsed});
+  }
+
+  const syncableCables = cables.filter((cable): cable is CableGroup & {section: number} => cable.section !== null);
+  const unsizedCableCount = cables.length - syncableCables.length;
+  const sendingCables = includeCables && syncableCables.length > 0;
+  const canSend = pieces.length > 0 || includeCabinet || sendingCables;
   const syncSignature = JSON.stringify({
     workId: selectedWorkId,
+    syncMode,
     cabinet,
     includeCabinet,
+    includeCables: sendingCables,
     pieces: pieces.map(piece => [piece.key, piece.count]),
+    cables: sendingCables ? syncableCables.map(cable => [cable.key, cable.purchaseMeters]) : [],
   });
   const alreadySynced = lastSynced !== null && lastSynced.signature === syncSignature;
+  const syncedSameWorkBefore = lastSynced !== null && String(lastSynced.work.id) === selectedWorkId && !alreadySynced;
 
   async function syncToWork() {
     if (!api || !selectedWorkId || syncBusy || !canSend || alreadySynced) return;
@@ -331,12 +667,24 @@ function Materials({
     setSyncNotice('');
     setSyncError('');
     try {
-      const itemsToSync: Array<{name: string; quantity: number}> = pieces.map(piece => ({
+      const itemsToSync: Array<{name: string; quantity: number; category: string; unit: string}> = pieces.map(piece => ({
         name: piece.label,
         quantity: piece.count,
+        category: 'Tablero',
+        unit: 'u',
       }));
       if (includeCabinet) {
-        itemsToSync.push({name: `Gabinete DIN ${cabinet} módulos`, quantity: 1});
+        itemsToSync.push({name: `Gabinete DIN ${cabinet} módulos`, quantity: 1, category: 'Tablero', unit: 'u'});
+      }
+      if (sendingCables) {
+        for (const cable of syncableCables) {
+          itemsToSync.push({
+            name: cableMaterialName(cable.color, cable.section),
+            quantity: cable.purchaseMeters,
+            category: 'Cables',
+            unit: 'm',
+          });
+        }
       }
 
       const [rawCatalog, rawLines] = await Promise.all([api('materials'), api('project-materials')]);
@@ -353,19 +701,21 @@ function Materials({
             method: 'POST',
             body: JSON.stringify({
               name: item.name,
-              category: 'Tablero',
-              unit: 'u',
+              category: item.category,
+              unit: item.unit,
               price_cents: 0,
               supplier: '',
             }),
           });
-          material = {id: created.id, name: item.name, category: 'Tablero', unit: 'u', price_cents: 0, supplier: ''};
+          material = {id: created.id, name: item.name, category: item.category, unit: item.unit, price_cents: 0, supplier: ''};
           workingCatalog.push(material);
           createdMaterials += 1;
         }
         const existingLine = workingLines.find(line => Number(line.material_id) === Number(material!.id));
         if (existingLine) {
-          const nextQty = Number((Number(existingLine.quantity) + item.quantity).toFixed(3));
+          const nextQty = syncMode === 'replace'
+            ? Number(item.quantity.toFixed(3))
+            : Number((Number(existingLine.quantity) + item.quantity).toFixed(3));
           await api(`project-materials/${existingLine.id}`, {
             method: 'PUT',
             body: JSON.stringify({project_id: targetWork.id, material_id: material.id, quantity: nextQty}),
@@ -384,7 +734,8 @@ function Materials({
         ? ` Se crearon ${createdMaterials} en Mis precios con $0 para que ajustes su valor.`
         : '';
       setLastSynced({signature: syncSignature, work: targetWork});
-      setSyncNotice(`Materiales sumados a ${targetWork.name}.${extra}`);
+      const verb = syncMode === 'replace' ? 'Materiales actualizados en' : 'Materiales sumados a';
+      setSyncNotice(`${verb} ${targetWork.name}.${extra}`);
     } catch {
       setSyncError('No pudimos sumar los materiales a la obra. Volvé a intentar.');
     } finally {
@@ -394,6 +745,46 @@ function Materials({
 
   return <section className="card studio-inspector studio-materials" aria-labelledby="studio-materials-heading">
     <h3 id="studio-materials-heading">Materiales</h3>
+
+    <div className="studio-physical-config">
+      <div className="studio-field">
+        <label htmlFor="studio-module-mm">Escala DIN (mm/módulo)</label>
+        <input id="studio-module-mm" inputMode="decimal"
+          value={scaleEdit?.value ?? String(moduleMm)}
+          aria-invalid={scaleEdit?.invalid ?? false}
+          aria-describedby={scaleEdit?.invalid ? 'studio-scale-error' : undefined}
+          onChange={event => setScaleEdit({value: event.target.value, invalid: false})}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              confirmScale();
+            }
+          }}
+          onBlur={confirmScale} />
+        <div id="studio-scale-error" className="studio-section-error" role="status">
+          {scaleEdit?.invalid && `Ingresá una escala entre ${MIN_MODULE_MM} y ${MAX_MODULE_MM} mm/módulo.`}
+        </div>
+      </div>
+      <div className="studio-field">
+        <label htmlFor="studio-reserve-percent">Margen de reserva (%)</label>
+        <input id="studio-reserve-percent" inputMode="decimal"
+          value={reserveEdit?.value ?? String(reservePercent)}
+          aria-invalid={reserveEdit?.invalid ?? false}
+          aria-describedby={reserveEdit?.invalid ? 'studio-reserve-error' : undefined}
+          onChange={event => setReserveEdit({value: event.target.value, invalid: false})}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              confirmReserve();
+            }
+          }}
+          onBlur={confirmReserve} />
+        <div id="studio-reserve-error" className="studio-section-error" role="status">
+          {reserveEdit?.invalid && 'Ingresá un margen entre 0 y 100%.'}
+        </div>
+      </div>
+    </div>
+
     {pieces.length > 0 ? <table>
       <caption>Componentes</caption>
       <thead><tr><th scope="col">Pieza</th><th scope="col">Cantidad</th></tr></thead>
@@ -402,14 +793,26 @@ function Materials({
         <td>{count}</td>
       </tr>)}</tbody>
     </table> : <p>Todavía no hay componentes.</p>}
-    {wires.size > 0 ? <table>
-      <caption>Cables</caption>
-      <thead><tr><th scope="col">Color y sección</th><th scope="col">Tramos</th></tr></thead>
-      <tbody>{Array.from(wires, ([key, {color, section, count}]) => <tr key={key}>
-        <th scope="row">{wireColors[color].label} <small>{section === null ? 'Sin sección' : `${String(section).replace('.', ',')} mm²`}</small></th>
-        <td>{count}</td>
-      </tr>)}</tbody>
-    </table> : <p>Todavía no hay tramos.</p>}
+
+    {cables.length > 0 ? <>
+      <table>
+        <caption>Cables</caption>
+        <thead><tr><th scope="col">Color y sección</th><th scope="col">Tramos</th><th scope="col">Estimado</th></tr></thead>
+        <tbody>{cables.map(({key, color, section, count, estimatedMeters, purchaseMeters}) => <tr key={key}>
+          <th scope="row">{wireColors[color].label} <small>{section === null ? 'Sin sección' : `${String(section).replace('.', ',')} mm²`}</small></th>
+          <td>{count}</td>
+          <td>
+            <strong>{formatMeters(estimatedMeters, 2)}</strong>
+            <small>Compra: {formatMeters(purchaseMeters, 1)}</small>
+          </td>
+        </tr>)}</tbody>
+      </table>
+      <p className="studio-cable-total">Total estimado: <strong>{formatMeters(totalEstimatedMeters, 2)}</strong> (compra: {formatMeters(totalPurchaseMeters, 1)})</p>
+      <p className="studio-sync-hint">Estimación geométrica según recorrido dibujado, escala DIN y margen de reserva; no reemplaza cálculo normativo.</p>
+    </> : <>
+      <p>Todavía no hay tramos.</p>
+      <p className="studio-sync-hint">Estimación geométrica según recorrido dibujado, escala DIN y margen de reserva; no reemplaza cálculo normativo.</p>
+    </>}
 
     {api && <div className="studio-budget-sync">
       <h4>Sumar al presupuesto</h4>
@@ -429,9 +832,31 @@ function Materials({
             onChange={event => setIncludeCabinet(event.target.checked)} />
           <span>Incluir gabinete DIN ({cabinet} módulos)</span>
         </label>
-        <p className="studio-sync-hint">Los cables no se envían hasta estimar metros en el próximo paquete.</p>
+        <label className="studio-check">
+          <input type="checkbox" checked={includeCables && syncableCables.length > 0} disabled={syncBusy || syncableCables.length === 0}
+            onChange={event => setIncludeCables(event.target.checked)} />
+          <span>Incluir cables estimados (m, múltiplos de 0,5 m)</span>
+        </label>
+        {unsizedCableCount > 0 && (
+          <p className="studio-sync-hint">Asigná sección (mm²) en Conectar para incluir los tramos sin sección en el presupuesto.</p>
+        )}
+        <div className="studio-field">
+          <label htmlFor="studio-sync-mode">Modo de envío</label>
+          <select id="studio-sync-mode" value={syncMode} disabled={syncBusy}
+            onChange={event => { setSyncMode(event.target.value as 'add' | 'replace'); setSyncNotice(''); setSyncError(''); }}>
+            <option value="add">Sumar a lo cargado</option>
+            <option value="replace">Reemplazar cantidades de este tablero</option>
+          </select>
+        </div>
+        {syncedSameWorkBefore && syncMode === 'add' && (
+          <p className="studio-sync-hint">Ya enviaste este tablero a {lastSynced?.work.name}. Si solo corregiste piezas, elegí «Reemplazar cantidades» para evitar duplicar.</p>
+        )}
         <button type="button" className="studio-sync-btn" disabled={syncBusy || !selectedWorkId || !canSend || alreadySynced} onClick={syncToWork}>
-          {syncBusy ? 'Sumando…' : alreadySynced ? 'Ya sumado a esta obra' : 'Sumar a obra'}
+          {syncBusy
+            ? 'Enviando…'
+            : alreadySynced
+            ? (syncMode === 'replace' ? 'Ya actualizado en esta obra' : 'Ya sumado a esta obra')
+            : syncMode === 'replace' ? 'Actualizar obra' : 'Sumar a obra'}
         </button>
       </>}
       {syncNotice && <p role="status" className="studio-sync-ok">{syncNotice}</p>}
@@ -443,22 +868,46 @@ function Materials({
   </section>;
 }
 
-export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWorkId?: number; onOpenWork?: (work: Work) => void} = {}) {
+type StudioProfile = {business_name?: string; phone?: string};
+
+export function Studio({
+  api,
+  initialWorkId,
+  initialWork,
+  profile,
+  onOpenWork,
+}: {
+  api?: Api;
+  initialWorkId?: number;
+  initialWork?: Work;
+  profile?: StudioProfile;
+  onOpenWork?: (work: Work) => void;
+} = {}) {
   const [{draft, status}, setProject] = useState(readDraft);
   const [history, setHistory] = useState<{past: Board[]; future: Board[]}>({past: [], future: []});
   const [selection, setSelection] = useState<Selection | null>(null);
   const [message, setMessage] = useState('');
   const [mode, setMode] = useState<Mode>('montar');
   const [fullscreen, setFullscreen] = useState(false);
+  const [projectOpen, setProjectOpen] = useState(() =>
+    !(typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 640px)').matches),
+  );
   const [pending, setPending] = useState<Endpoint | null>(null);
   const [selectedWire, setSelectedWire] = useState<number | null>(null);
+  const [activeSegIndex, setActiveSegIndex] = useState<number>(0);
+  const [dragRoute, setDragRoute] = useState<{wireIndex: number; segIndex: number; waypoints: Point[]; moved: boolean} | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
   const [sectionEdit, setSectionEdit] = useState<{value: string; invalid: boolean} | null>(null);
   const mountMode = useRef<HTMLButtonElement>(null);
   const wireMode = useRef<HTMLButtonElement>(null);
+  const boardRef = useRef<HTMLElement>(null);
+  const wiresSvg = useRef<SVGSVGElement>(null);
   const railSlots = useRef<Array<HTMLButtonElement | null>>([]);
   const focusPosition = useRef<number | undefined>(undefined);
 
   const cabinet = effectiveCabinet(draft.cabinet);
+  const moduleMm = effectiveModuleMm(draft.moduleMm);
+  const reservePercent = effectiveReservePercent(draft.reservePercent);
   const {columns, rows} = cabinetConfigs[cabinet];
   const positions = Array.from({length: cabinet}, (_, index) => index + 1);
   const wiring = mode === 'conectar';
@@ -478,20 +927,97 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
     }
   }
 
+  const svgWidth = columns * 100;
+  const svgHeight = rows === 2 ? RAIL_WIRING_HEIGHT + RAIL_STRIDE : RAIL_WIRING_HEIGHT;
+  const railStyle = {
+    '--rail-cols': columns,
+    '--wire-height': `${svgHeight}px`,
+  } as CSSProperties;
+
+  const selectedWaypoints = segment && selectedWire !== null
+    ? (dragRoute?.wireIndex === selectedWire
+      ? dragRoute.waypoints
+      : wireWaypoints(segment, parts, cabinet, selectedWire))
+    : undefined;
+  const selectedSegCount = selectedWaypoints ? selectedWaypoints.length - 1 : 0;
+  const safeActiveSeg = selectedSegCount > 0 ? Math.min(activeSegIndex, selectedSegCount - 1) : 0;
+  const minWaypointsForSelected = segment && selectedWire !== null
+    ? (endpointCoords(segment.from, parts, cabinet).y === endpointCoords(segment.to, parts, cabinet).y ? 2 : 4)
+    : 2;
+
   useLayoutEffect(() => {
     const position = focusPosition.current;
     focusPosition.current = undefined;
     if (selection && position !== undefined) railSlots.current[position]?.focus();
   }, [selection]);
 
+  const dragRouteRef = useRef<{wireIndex: number; segIndex: number; waypoints: Point[]; moved: boolean} | null>(null);
+  dragRouteRef.current = dragRoute;
+
+  useEffect(() => {
+    if (!dragRoute) return;
+    const onPointerMove = (event: PointerEvent) => {
+      const current = dragRouteRef.current;
+      if (!current || !wiresSvg.current) return;
+      const rect = wiresSvg.current.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const isHorizontal = current.segIndex % 2 === 0;
+      const rawCoord = isHorizontal
+        ? ((event.clientY - rect.top) / rect.height) * svgHeight
+        : ((event.clientX - rect.left) / rect.width) * svgWidth;
+      const snapped = snapCoord(rawCoord, 4);
+      const next = moveOrthogonalSegment(current.waypoints, current.segIndex, snapped, svgWidth, svgHeight);
+      const changed = next.some((pt, idx) => pt.x !== current.waypoints[idx].x || pt.y !== current.waypoints[idx].y);
+      if (changed) {
+        const updated = {...current, waypoints: next, moved: true};
+        dragRouteRef.current = updated;
+        setDragRoute(updated);
+      }
+    };
+    const onPointerUp = () => {
+      const current = dragRouteRef.current;
+      if (!current) return;
+      dragRouteRef.current = null;
+      setDragRoute(null);
+      if (current.moved && current.wireIndex === selectedWire) {
+        commitWaypoints(current.waypoints, 'Recorrido actualizado.');
+      }
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+    };
+  }, [Boolean(dragRoute), svgWidth, svgHeight, selectedWire]);
+
   useEffect(() => {
     if (!fullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setFullscreen(false);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [fullscreen]);
+
+  function toggleFullscreen() {
+    setFullscreen(prev => {
+      const next = !prev;
+      if (next) {
+        setProjectOpen(false);
+      } else if (typeof window === 'undefined' || !window.matchMedia?.('(max-width: 640px)').matches) {
+        setProjectOpen(true);
+      }
+      return next;
+    });
+  }
 
   function save(next: Draft, customStatus?: string) {
     const normalized = normalizeDraft(next);
@@ -527,6 +1053,8 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
       const part = 'part' in next ? next.part : undefined;
       const kind = 'kind' in next ? next.kind : next.part.kind;
       focusPosition.current = positions.find(position => !positionError(kind, position, part));
+    } else if (next && 'kind' in next && typeof boardRef.current?.scrollIntoView === 'function') {
+      boardRef.current.scrollIntoView({block: 'nearest', behavior: 'smooth'});
     }
     setSelection(next);
     setMessage('');
@@ -553,9 +1081,27 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
       setMessage(`Antes de achicar a ${nextCabinet} módulos, liberá las posiciones ${nextCabinet + 1}–${cabinet}.`);
       return;
     }
+    let resetRoutes = 0;
+    const nextCfg = cabinetConfigs[nextCabinet];
+    const nextSvgW = nextCfg.columns * 100;
+    const nextSvgH = nextCfg.rows === 2 ? RAIL_WIRING_HEIGHT + RAIL_STRIDE : RAIL_WIRING_HEIGHT;
+    const nextSegments = segments.map(seg => {
+      if (!seg.waypoints) return seg;
+      const start = endpointCoords(seg.from, parts, nextCabinet);
+      const end = endpointCoords(seg.to, parts, nextCabinet);
+      const inBounds = seg.waypoints.every(pt => pt.x >= -32 && pt.x <= nextSvgW + 32 && pt.y >= 4 && pt.y <= nextSvgH - 4);
+      if (!inBounds || !isOrthogonalRoute(start, seg.waypoints, end)) {
+        resetRoutes += 1;
+        const {waypoints: _removed, ...rest} = seg;
+        return rest;
+      }
+      return seg;
+    });
     clearSelection();
-    save({...draft, cabinet: nextCabinet});
-    setMessage(`Gabinete cambiado a ${nextCabinet} módulos.`);
+    save({...draft, cabinet: nextCabinet, segments: nextSegments});
+    setMessage(resetRoutes > 0
+      ? `Gabinete cambiado a ${nextCabinet} módulos. Se restablecieron rutas manuales afectadas.`
+      : `Gabinete cambiado a ${nextCabinet} módulos.`);
   }
 
   function mount(position: number) {
@@ -566,14 +1112,29 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
       return;
     }
     const end = endPosition(selectedKind, position);
+    let resetCount = 0;
     if (moving?.position !== position) {
-      editBoard({components: moving
+      const nextComponents = moving
         ? components.map(part => part.id === moving.id ? {...part, position} : part)
-        : [...components, {id: Math.max(0, ...components.map(part => part.id)) + 1, kind: selectedKind, position}]});
+        : [...components, {id: Math.max(0, ...components.map(part => part.id)) + 1, kind: selectedKind, position}];
+      if (moving) {
+        const nextSegments = segments.map(seg => {
+          if (seg.waypoints && (seg.from.componentId === moving.id || seg.to.componentId === moving.id)) {
+            resetCount += 1;
+            const {waypoints: _removed, ...rest} = seg;
+            return rest;
+          }
+          return seg;
+        });
+        editBoard(resetCount > 0 ? {components: nextComponents, segments: nextSegments} : {components: nextComponents});
+      } else {
+        editBoard({components: nextComponents});
+      }
     }
     setSelection(null);
     const label = moving ? partDisplayName(moving) : catalog[selectedKind].name;
-    setMessage(`${label} en ${end === position ? `la posición ${position}` : `las posiciones ${position}–${end}`}.`);
+    const resetHint = resetCount > 0 ? ' Se restableció la ruta automática de los tramos conectados.' : '';
+    setMessage(`${label} en ${end === position ? `la posición ${position}` : `las posiciones ${position}–${end}`}.${resetHint}`);
   }
 
   function updatePartSpec(part: MountedPart, spec: string) {
@@ -589,6 +1150,8 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
     setSelection(null);
     setPending(null);
     setSelectedWire(null);
+    setActiveSegIndex(0);
+    setDragRoute(null);
     setSectionEdit(null);
   }
 
@@ -603,6 +1166,8 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
     setMessage('');
     if (!pending) {
       setSelectedWire(null);
+      setActiveSegIndex(0);
+      setDragRoute(null);
       setSectionEdit(null);
       setPending(endpoint);
       return;
@@ -614,13 +1179,18 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
     }
     editBoard({segments: [...segments, {from: pending, to: endpoint, color: 'ninguno', section: null}]});
     setSelectedWire(segments.length);
+    setActiveSegIndex(0);
     setMessage('Tramo creado.');
   }
 
   function chooseWire(index: number) {
     setPending(null);
     setMessage('');
-    if (index !== selectedWire) setSectionEdit(null);
+    if (index !== selectedWire) {
+      setSectionEdit(null);
+      setActiveSegIndex(0);
+      setDragRoute(null);
+    }
     setSelectedWire(index);
   }
 
@@ -628,6 +1198,66 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
     if (!segment || (changes.color === undefined || changes.color === segment.color) &&
         (changes.section === undefined || changes.section === segment.section)) return;
     editBoard({segments: segments.map((wire, index) => index === selectedWire ? {...wire, ...changes} : wire)});
+  }
+
+  function commitWaypoints(nextWaypoints: Point[] | undefined, feedback?: string) {
+    if (selectedWire === null || !segment) return;
+    const nextSegments = segments.map((wire, idx) => {
+      if (idx !== selectedWire) return wire;
+      if (!nextWaypoints) {
+        const {waypoints: _removed, ...rest} = wire;
+        return rest;
+      }
+      return {...wire, waypoints: nextWaypoints};
+    });
+    editBoard({segments: nextSegments});
+    if (feedback) setMessage(feedback);
+  }
+
+  function handleAddBend() {
+    if (selectedWire === null || !segment || !selectedWaypoints) return;
+    const next = addOrthogonalBend(selectedWaypoints, safeActiveSeg, svgWidth, svgHeight);
+    if (next.length === selectedWaypoints.length) {
+      setMessage('Alcanzaste el máximo de quiebres para este tramo.');
+      return;
+    }
+    commitWaypoints(next, 'Quiebre ortogonal agregado.');
+  }
+
+  function handleRemoveBend() {
+    if (selectedWire === null || !segment || !selectedWaypoints) return;
+    if (selectedWaypoints.length <= minWaypointsForSelected) return;
+    const next = removeLastOrthogonalBend(selectedWaypoints, minWaypointsForSelected);
+    setActiveSegIndex(prev => Math.min(prev, Math.max(0, next.length - 2)));
+    commitWaypoints(next, 'Último quiebre quitado.');
+  }
+
+  function handleResetRoute() {
+    if (selectedWire === null || !segment || !segment.waypoints) return;
+    setActiveSegIndex(0);
+    commitWaypoints(undefined, 'Ruta automática restablecida.');
+  }
+
+  function nudgeActiveSegment(delta: number) {
+    if (selectedWire === null || !segment || !selectedWaypoints) return;
+    const isHorizontal = safeActiveSeg % 2 === 0;
+    const baseCoord = isHorizontal ? selectedWaypoints[safeActiveSeg].y : selectedWaypoints[safeActiveSeg].x;
+    const next = moveOrthogonalSegment(selectedWaypoints, safeActiveSeg, baseCoord + delta, svgWidth, svgHeight);
+    const changed = next.some((pt, i) => pt.x !== selectedWaypoints[i].x || pt.y !== selectedWaypoints[i].y);
+    if (!changed) return;
+    commitWaypoints(next, 'Recorrido ajustado.');
+  }
+
+  function startSegmentDrag(event: ReactPointerEvent<HTMLElement>, wireIndex: number, segIndex: number) {
+    if (!wiring || selectedWire !== wireIndex || !segment) return;
+    event.stopPropagation();
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+    setActiveSegIndex(segIndex);
+    const initialWaypoints = wireWaypoints(segment, parts, cabinet, wireIndex).map(pt => ({...pt}));
+    const nextDrag = {wireIndex, segIndex, waypoints: initialWaypoints, moved: false};
+    dragRouteRef.current = nextDrag;
+    setDragRoute(nextDrag);
   }
 
   function confirmSection() {
@@ -646,6 +1276,8 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
   function removeWire() {
     editBoard({segments: segments.filter((_, index) => index !== selectedWire)});
     setSelectedWire(null);
+    setActiveSegIndex(0);
+    setDragRoute(null);
     setSectionEdit(null);
     setMessage('Tramo eliminado.');
     wireMode.current?.focus();
@@ -661,24 +1293,103 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
     mountMode.current?.focus();
   }
 
+  function triggerDownload(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function buildExportData(): ExportBoardData {
+    const groupedComps = groupComponents(components).map(({label, width, count}) => ({label, width, count}));
+    const groupedCablesRaw = groupCables(segments, parts, cabinet, moduleMm, reservePercent);
+    const groupedCables = groupedCablesRaw.map(cable => ({
+      label: wireColors[cable.color].label,
+      sectionText: cable.section === null ? 'Sin sección' : `${String(cable.section).replace('.', ',')} mm²`,
+      stroke: wireColors[cable.color].stroke,
+      count: cable.count,
+      estimatedMeters: cable.estimatedMeters,
+      purchaseMeters: cable.purchaseMeters,
+    }));
+    return {
+      name: draft.name,
+      supply: draft.supply,
+      cabinet,
+      columns,
+      rows,
+      moduleMm,
+      reservePercent,
+      installerName: profile?.business_name?.trim() || undefined,
+      installerPhone: profile?.phone?.trim() || undefined,
+      parts: orderedParts.map(part => ({
+        id: part.id,
+        kind: part.kind,
+        position: part.position,
+        width: catalog[part.kind].width,
+        name: catalog[part.kind].name,
+        spec: part.spec,
+        label: partDisplayName(part),
+        color: catalog[part.kind].color,
+        terminals: catalog[part.kind].terminals,
+        isDifferential: part.kind === 'differential' || part.kind === 'differential4p',
+        isDps: part.kind === 'dps',
+      })),
+      wires: segments.map((wire, index) => ({
+        points: wirePoints(wire, parts, cabinet, index),
+        stroke: wireColors[wire.color].stroke,
+        isGround: wire.color === 'verde-amarillo',
+      })),
+      groupedComponents: groupedComps,
+      groupedCables,
+      totalEstimatedMeters: groupedCablesRaw.reduce((sum, item) => sum + item.estimatedMeters, 0),
+      totalPurchaseMeters: groupedCablesRaw.reduce((sum, item) => sum + item.purchaseMeters, 0),
+    };
+  }
+
   function exportJson() {
     const payload = {
       schemaVersion: 1,
       name: draft.name,
       supply: draft.supply,
       cabinet,
+      moduleMm,
+      reservePercent,
       components,
       segments,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const slug = draft.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'tablero';
-    link.href = url;
-    link.download = `${slug}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
+    triggerDownload(blob, `${slugifyBoardName(draft.name)}.json`);
     setMessage('Archivo JSON exportado.');
+  }
+
+  async function exportPng() {
+    if (exportBusy) return;
+    setExportBusy(true);
+    try {
+      const blob = await exportBoardPngBlob(buildExportData());
+      triggerDownload(blob, `${slugifyBoardName(draft.name)}.png`);
+      setMessage('Imagen PNG exportada.');
+    } catch {
+      setMessage('No pudimos exportar la imagen PNG del tablero.');
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
+  async function exportPdf() {
+    if (exportBusy) return;
+    setExportBusy(true);
+    try {
+      const blob = await exportBoardPdfBlob(buildExportData());
+      triggerDownload(blob, `${slugifyBoardName(draft.name)}.pdf`);
+      setMessage('Ficha PDF exportada.');
+    } catch {
+      setMessage('No pudimos exportar la ficha PDF del tablero.');
+    } finally {
+      setExportBusy(false);
+    }
   }
 
   async function importJson(event: ChangeEvent<HTMLInputElement>) {
@@ -718,15 +1429,22 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
     }));
   }
 
-  const svgWidth = columns * 100;
-  const svgHeight = rows === 2 ? RAIL_WIRING_HEIGHT + RAIL_STRIDE : RAIL_WIRING_HEIGHT;
-  const railStyle = {
-    '--rail-cols': columns,
-    '--wire-height': `${svgHeight}px`,
-  } as CSSProperties;
+  const activeSegIsHorizontal = safeActiveSeg % 2 === 0;
+  const selectedWireLength = segment && selectedWire !== null
+    ? segmentLengthMeters(
+      wirePoints(segment, parts, cabinet, selectedWire, selectedWaypoints),
+      moduleMm,
+      reservePercent,
+    )
+    : null;
 
   return <div className={`studio${fullscreen ? ' studio-fullscreen' : ''}`}>
-    <div className="card studio-project">
+    {initialWork && onOpenWork && <div className="studio-back-bar">
+      <button type="button" className="studio-back-btn" onClick={() => onOpenWork(initialWork)}>
+        ← Volver a {initialWork.name}
+      </button>
+    </div>}
+    {projectOpen ? <div className="card studio-project">
       <div className="studio-field">
         <label htmlFor="studio-name">Nombre del proyecto</label>
         <input id="studio-name" value={draft.name} onChange={event => save({...draft, name: event.target.value})} />
@@ -747,36 +1465,53 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
           ))}
         </select>
       </div>
-      <p className="studio-save" role="status">{status}</p>
-    </div>
-
-    <div className="studio-tools">
-      <div role="group" aria-label="Historial del tablero">
-        <button type="button" aria-disabled={history.past.length === 0} onClick={() => restoreBoard('undo')}>Deshacer</button>
-        <button type="button" aria-disabled={history.future.length === 0} onClick={() => restoreBoard('redo')}>Rehacer</button>
-      </div>
-      <div role="group" aria-label="Archivo JSON">
-        <button type="button" onClick={exportJson}>Exportar JSON</button>
-        <label className="studio-file-btn">
-          Importar JSON
-          <input type="file" accept="application/json,.json" onChange={importJson} />
-        </label>
-        <button type="button" aria-pressed={fullscreen} onClick={() => setFullscreen(prev => !prev)}>
-          {fullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+      <div className="studio-project-foot">
+        <p className="studio-save" role="status">{status}</p>
+        <button type="button" className="studio-collapse-btn" aria-expanded="true" onClick={() => setProjectOpen(false)}>
+          Ocultar datos
         </button>
       </div>
-      <div role="group" aria-label="Modo del tablero">
+    </div> : <div className="card studio-project-summary">
+      <div className="studio-project-summary-text">
+        <strong>{draft.name || 'Tablero sin título'}</strong>
+        <span>{draft.supply === 'trifasico' ? 'Trifásico' : 'Monofásico'} · {cabinet} mód.{status ? ` · ${status}` : ''}</span>
+      </div>
+      <button type="button" className="studio-collapse-btn" aria-expanded="false" onClick={() => setProjectOpen(true)}>
+        Configurar
+      </button>
+    </div>}
+
+    <div className="studio-tools">
+      <div role="group" aria-label="Modo del tablero" className="studio-tools-modes">
         <button type="button" aria-pressed={mode === 'montar'} ref={mountMode} onClick={() => changeMode('montar')}>Montar</button>
         <button type="button" aria-pressed={wiring} ref={wireMode} onClick={() => changeMode('conectar')}>Conectar</button>
         <button type="button" aria-pressed={mode === 'materiales'} onClick={() => changeMode('materiales')}>Materiales</button>
       </div>
+      <div className="studio-tools-secondary">
+        <div role="group" aria-label="Historial del tablero">
+          <button type="button" aria-disabled={history.past.length === 0} onClick={() => restoreBoard('undo')}>Deshacer</button>
+          <button type="button" aria-disabled={history.future.length === 0} onClick={() => restoreBoard('redo')}>Rehacer</button>
+        </div>
+        <div role="group" aria-label="Exportar e importar">
+          <button type="button" onClick={exportJson}>Exportar JSON</button>
+          <label className="studio-file-btn">
+            Importar JSON
+            <input type="file" accept="application/json,.json" onChange={importJson} />
+          </label>
+          <button type="button" disabled={exportBusy} onClick={exportPng}>Exportar PNG</button>
+          <button type="button" disabled={exportBusy} onClick={exportPdf}>Exportar PDF</button>
+          <button type="button" aria-pressed={fullscreen} onClick={toggleFullscreen}>
+            {fullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+          </button>
+        </div>
+      </div>
     </div>
 
     <div className="studio-workspace">
-      <section className="studio-board" aria-labelledby="studio-board-heading">
+      <section ref={boardRef} className="studio-board" aria-labelledby="studio-board-heading">
         <div className="studio-board-heading">
           <h3 id="studio-board-heading">Gabinete DIN</h3>
-          <span>{occupied.size} de {cabinet} módulos ocupados</span>
+          <span>{occupied.size} de {cabinet} módulos ocupados{cabinet === 18 ? ' · Deslizá ↔' : ''}</span>
         </div>
         <div className="studio-cabinet" role="region" aria-label={`Riel DIN de ${cabinet} posiciones`} tabIndex={0}>
           <div className={`studio-rail${showWires ? ' studio-wiring' : ''}${rows === 2 ? ' studio-rail-double' : ''}`} style={railStyle}>
@@ -806,26 +1541,33 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
             {orderedParts.map(part => {
               const {width} = catalog[part.kind];
               const display = partDisplayName(part);
+              const compact = partCompactName(part);
               const end = endPosition(part.kind, part.position);
               const rail = railOf(part.position, cabinet);
               const col = colOf(part.position, cabinet);
               const style = {gridColumn: `${col} / span ${width}`, gridRow: rowOffset(rail) + (showWires ? 3 : 2)};
-              if (showWires) return <div key={part.id} className="studio-part" style={style}>
+              if (showWires) return <div key={part.id} className="studio-part" style={style} title={display}>
                 <PartDrawing kind={part.kind} />
-                <span>{display}</span>
+                <span>{compact}</span>
               </div>;
               return <button key={part.id} type="button" className="studio-part"
                 style={style}
+                title={display}
                 aria-label={`Mover ${display}, ${width === 1 ? `posición ${part.position}` : `posiciones ${part.position}–${end}`}`}
                 aria-pressed={moving?.id === part.id} onClick={event => select(moving?.id === part.id ? null : {part}, event.detail === 0)}>
                 <PartDrawing kind={part.kind} />
-                <span>{display}</span>
+                <span>{compact}</span>
               </button>;
             })}
             {showWires && terminalsOnRail('bottom')}
-            {showWires && <svg className="studio-wires" viewBox={`0 0 ${svgWidth} ${svgHeight}`} preserveAspectRatio="none" aria-hidden="true">
+            {showWires && <svg ref={wiresSvg}
+              className="studio-wires"
+              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+              preserveAspectRatio="none"
+              aria-hidden="true">
               {segments.map((wire, index) => {
-                const route = wirePath(wire, parts, cabinet, index);
+                const override = dragRoute?.wireIndex === index ? dragRoute.waypoints : undefined;
+                const route = pointsToPath(wirePoints(wire, parts, cabinet, index, override));
                 return <g key={index} className="studio-wire" onClick={wiring ? () => chooseWire(index) : undefined}>
                   <path d={route} stroke={selectedWire === index ? '#fff' : '#a5bbc3'} strokeWidth={selectedWire === index ? 8 : 5} />
                   <path data-testid={`studio-wire-${index}`} d={route} stroke={wireColors[wire.color].stroke} strokeWidth="3" />
@@ -834,18 +1576,89 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
                 </g>;
               })}
             </svg>}
+            {wiring && selectedWire !== null && selectedWaypoints && <div className="studio-handles-layer">
+              {selectedWaypoints.slice(0, -1).map((ptA, segIdx) => {
+                const ptB = selectedWaypoints[segIdx + 1];
+                const mx = (ptA.x + ptB.x) / 2;
+                const my = (ptA.y + ptB.y) / 2;
+                const isH = segIdx % 2 === 0;
+                const active = segIdx === safeActiveSeg;
+                return <button key={`handle-${segIdx}`}
+                  type="button"
+                  data-testid={`studio-handle-${segIdx}`}
+                  className={`studio-handle-btn${isH ? ' studio-handle-h' : ' studio-handle-v'}${active ? ' studio-handle-active' : ''}`}
+                  style={{left: `${(mx / svgWidth) * 100}%`, top: `${(my / svgHeight) * 100}%`}}
+                  aria-label={`Mover tramo ${segIdx + 1} (${isH ? 'horizontal' : 'vertical'})`}
+                  onClick={() => setActiveSegIndex(segIdx)}
+                  onPointerDown={event => startSegmentDrag(event, selectedWire, segIdx)}
+                  onKeyDown={event => {
+                    if (isH && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+                      event.preventDefault();
+                      setActiveSegIndex(segIdx);
+                      const base = selectedWaypoints[segIdx].y;
+                      const next = moveOrthogonalSegment(selectedWaypoints, segIdx, base + (event.key === 'ArrowUp' ? -8 : 8), svgWidth, svgHeight);
+                      if (next.some((pt, i) => pt.x !== selectedWaypoints[i].x || pt.y !== selectedWaypoints[i].y)) {
+                        commitWaypoints(next, 'Recorrido ajustado.');
+                      }
+                    } else if (!isH && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+                      event.preventDefault();
+                      setActiveSegIndex(segIdx);
+                      const base = selectedWaypoints[segIdx].x;
+                      const next = moveOrthogonalSegment(selectedWaypoints, segIdx, base + (event.key === 'ArrowLeft' ? -8 : 8), svgWidth, svgHeight);
+                      if (next.some((pt, i) => pt.x !== selectedWaypoints[i].x || pt.y !== selectedWaypoints[i].y)) {
+                        commitWaypoints(next, 'Recorrido ajustado.');
+                      }
+                    }
+                  }}>
+                  <span aria-hidden="true">{isH ? '↕' : '↔'}</span>
+                </button>;
+              })}
+            </div>}
           </div>
         </div>
+        {wiring && segment && <div className="studio-mobile-route-bar" role="group" aria-label="Ajuste rápido del tramo">
+          <select aria-label="Segmento rápido" value={String(safeActiveSeg)}
+            onChange={event => setActiveSegIndex(Number(event.target.value))}>
+            {Array.from({length: selectedSegCount}, (_, idx) => (
+              <option key={idx} value={idx}>T{idx + 1} {idx % 2 === 0 ? '↕' : '↔'}</option>
+            ))}
+          </select>
+          <button type="button" aria-label={activeSegIsHorizontal ? 'Subir tramo rápido' : 'Mover izquierda rápido'}
+            onClick={() => nudgeActiveSegment(-8)}>{activeSegIsHorizontal ? '↑' : '←'}</button>
+          <button type="button" aria-label={activeSegIsHorizontal ? 'Bajar tramo rápido' : 'Mover derecha rápido'}
+            onClick={() => nudgeActiveSegment(8)}>{activeSegIsHorizontal ? '↓' : '→'}</button>
+          <button type="button" aria-label="Agregar quiebre rápido"
+            aria-disabled={!selectedWaypoints || selectedWaypoints.length + 2 > MAX_WAYPOINTS}
+            onClick={handleAddBend}>+ Quiebre</button>
+          <button type="button" aria-label="Quitar quiebre rápido"
+            aria-disabled={!selectedWaypoints || selectedWaypoints.length <= minWaypointsForSelected}
+            onClick={handleRemoveBend}>− Quiebre</button>
+        </div>}
         <div className="studio-feedback">
           <p role="status">{message || (mode === 'materiales' ? '' : wiring
-            ? pending ? `Primer borne: ${endpointName(pending)}. Elegí el segundo.` : 'Elegí dos bornes o seleccioná un tramo.'
+            ? pending
+              ? `Primer borne: ${endpointName(pending)}. Elegí el segundo.`
+              : segment
+              ? 'Arrastrá los tiradores (↕ / ↔) sobre el tablero o ajustá el recorrido en el panel.'
+              : 'Elegí dos bornes o seleccioná un tramo.'
             : selectedKind
             ? `${moving ? 'Mover' : 'Colocar'} ${moving ? partDisplayName(moving) : catalog[selectedKind].name}. Elegí una posición del riel.`
             : 'Elegí una pieza del catálogo para montarla o una del gabinete para moverla.')}</p>
         </div>
       </section>
 
-      {mode === 'materiales' ? <Materials components={components} segments={segments} cabinet={cabinet} api={api} initialWorkId={initialWorkId} onOpenWork={onOpenWork} /> : wiring ? <section className="card studio-inspector" aria-labelledby="studio-wires-heading">
+      {mode === 'materiales' ? <Materials
+        components={components}
+        segments={segments}
+        parts={parts}
+        cabinet={cabinet}
+        moduleMm={moduleMm}
+        reservePercent={reservePercent}
+        onUpdatePhysical={changes => save({...draft, ...changes})}
+        api={api}
+        initialWorkId={initialWorkId}
+        onOpenWork={onOpenWork}
+      /> : wiring ? <section className="card studio-inspector" aria-labelledby="studio-wires-heading">
         <h3 id="studio-wires-heading">Tramos</h3>
         {segments.length > 0 ? <ul>
           {segments.map((wire, index) => <li key={index}>
@@ -873,12 +1686,47 @@ export function Studio({api, initialWorkId, onOpenWork}: {api?: Api; initialWork
                 }
               }}
               onBlur={confirmSection} />
-          </div>
-          <div>
-            <button type="button" className="studio-remove" onClick={removeWire}>Eliminar tramo</button>
             <div id="studio-section-error" className="studio-section-error" role="status">
               {sectionEdit?.invalid && 'Ingresá una sección mayor que cero.'}
             </div>
+          </div>
+
+          <div className="studio-route-editor">
+            <div className="studio-route-header">
+              <h4>Recorrido ortogonal</h4>
+              {selectedWireLength !== null && <small>{formatMeters(selectedWireLength, 2)} est.</small>}
+            </div>
+            <div className="studio-field">
+              <label htmlFor="studio-wire-segment">Segmento a mover</label>
+              <select id="studio-wire-segment" value={String(safeActiveSeg)}
+                onChange={event => setActiveSegIndex(Number(event.target.value))}>
+                {Array.from({length: selectedSegCount}, (_, idx) => (
+                  <option key={idx} value={idx}>
+                    Tramo {idx + 1} ({idx % 2 === 0 ? 'horizontal' : 'vertical'})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="studio-route-nudge">
+              <button type="button" onClick={() => nudgeActiveSegment(-8)}>
+                {activeSegIsHorizontal ? 'Subir tramo' : 'Mover a la izquierda'}
+              </button>
+              <button type="button" onClick={() => nudgeActiveSegment(8)}>
+                {activeSegIsHorizontal ? 'Bajar tramo' : 'Mover a la derecha'}
+              </button>
+            </div>
+            <div className="studio-route-actions">
+              <button type="button" aria-disabled={!selectedWaypoints || selectedWaypoints.length + 2 > MAX_WAYPOINTS}
+                onClick={handleAddBend}>Agregar quiebre</button>
+              <button type="button" aria-disabled={!selectedWaypoints || selectedWaypoints.length <= minWaypointsForSelected}
+                onClick={handleRemoveBend}>Quitar último quiebre</button>
+              <button type="button" aria-disabled={!segment.waypoints}
+                onClick={handleResetRoute}>Restablecer ruta automática</button>
+            </div>
+          </div>
+
+          <div>
+            <button type="button" className="studio-remove" onClick={removeWire}>Eliminar tramo</button>
           </div>
         </div>}
       </section> : <section className="card studio-catalog" aria-labelledby="studio-catalog-heading">
