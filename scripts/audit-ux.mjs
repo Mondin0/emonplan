@@ -344,6 +344,6 @@ try {
 } finally {
   if (browser) await browser.close();
   if (manageDocker) {
-    try { compose(['down', '--volumes', '--remove-orphans']); } catch {}
+    try { compose(['down', '--volumes', '--rmi', 'local', '--remove-orphans']); } catch {}
   }
 }
