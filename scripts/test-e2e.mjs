@@ -10,12 +10,31 @@ try {
   await page.addInitScript(() => { window.__prints = 0; window.print = () => { window.__prints += 1; }; });
   await page.goto(base);
   const lessonButton = name => page.getByRole('button', { name, exact: true });
+  const nav = () => page.getByRole('navigation', { name: 'Principal' });
+  const openMore = async target => {
+    await nav().getByRole('button', { name: 'Mis datos', exact: true }).click();
+    await page.getByRole('heading', { name: 'Mis datos', exact: true, level: 2 }).waitFor();
+    await page.getByRole('button', { name: 'Modo avanzado', exact: true }).click();
+    await page.getByRole('heading', { name: 'Modo avanzado', exact: true, level: 2 }).waitFor();
+    await page.getByRole('button', { name: target }).click();
+  };
+  const openStudioDesktop = () => openMore(/^Studio avanzado/);
   const diagram = name => page.getByRole('img', { name, exact: true });
-  assert.equal(await lessonButton('Lecciones').count(), 0);
+  assert.equal(await lessonButton('Capacitación').count(), 0);
   await page.getByLabel('Usuario').fill(process.env.OWNER_EMAIL);
   await page.getByLabel('Contraseña').fill(process.env.OWNER_PASSWORD);
   await page.getByRole('button', { name: 'Ingresar' }).click();
-  await page.getByRole('heading', { name: 'Resumen' }).waitFor();
+  await page.getByRole('heading', { name: 'Tus trabajos', exact: true, level: 2 }).waitFor();
+  assert.deepEqual(await nav().getByRole('button').allTextContents(), ['Trabajos', 'Mis precios', 'Mis datos']);
+  assert.equal(await nav().evaluate(el => getComputedStyle(el).position), 'static');
+
+  // Guardar Mis datos del PDF en PostgreSQL.
+  await nav().getByRole('button', { name: 'Mis datos', exact: true }).click();
+  await page.getByLabel('Tu nombre o emprendimiento').fill('Gabriel Electricidad');
+  await page.getByLabel('Tu teléfono / WhatsApp').fill('11 5555-1234');
+  await page.getByLabel('Validez del presupuesto (días)').fill('20');
+  await lessonButton('Guardar datos').click();
+  await page.getByText('Datos guardados para tus próximos presupuestos.', { exact: true }).waitFor();
 
   const studioSession = await page.context().storageState();
   const studioSlot = (surface, position, occupant = 'libre') =>
@@ -27,7 +46,7 @@ try {
     assert.equal(await target.evaluate(element => parseFloat(getComputedStyle(element).outlineWidth) > 0 &&
       getComputedStyle(element).outlineStyle !== 'none'), true);
   }
-  await lessonButton('Studio').click();
+  await openStudioDesktop();
   await page.getByRole('heading', {name: 'Gabinete DIN'}).waitFor();
   assert.equal(await page.getByRole('button', {name: /^Posición \d+: libre$/}).count(), 12);
   await page.getByLabel('Nombre del proyecto').fill('Tablero del taller');
@@ -53,7 +72,7 @@ try {
   await lessonButton('Deshacer').click();
 
   await page.reload();
-  await lessonButton('Studio').click();
+  await openStudioDesktop();
   assert.equal(await page.getByLabel('Nombre del proyecto').inputValue(), 'Tablero del taller');
   assert.equal(await page.getByLabel('Tipo de alimentación').inputValue(), 'trifasico');
   await studioSlot(page, 11, 'Térmica').waitFor();
@@ -99,7 +118,7 @@ try {
   await lessonButton('Conectar').click();
   assert.notEqual(await page.getByTestId('studio-wire-0').getAttribute('d'), oldRoute);
   await page.reload();
-  await lessonButton('Studio').click();
+  await openStudioDesktop();
   await lessonButton('Conectar').click();
   await lessonButton('Térmica, posición 11, L1 superior → Bornera N, posición 5, N superior').click();
   assert.equal(await page.getByLabel('Color', {exact: true}).inputValue(), 'azul');
@@ -127,7 +146,7 @@ try {
   assert.equal(await blueTramos.count(), 0);
   await lessonButton('Deshacer').click();
   await page.reload();
-  await lessonButton('Studio').click();
+  await openStudioDesktop();
   await studioMaterials(page).click();
   await blueTramos.waitFor();
   assert.equal(await lessonButton('Deshacer').getAttribute('aria-disabled'), 'true');
@@ -137,7 +156,16 @@ try {
   try {
     const touchPage = await touchContext.newPage();
     await touchPage.goto(base);
-    await touchPage.getByRole('button', {name: 'Studio', exact: true}).tap();
+    const touchNav = touchPage.getByRole('navigation', {name: 'Principal'});
+    assert.equal(await touchNav.evaluate(el => getComputedStyle(el).position), 'fixed');
+    const navBox = await touchNav.boundingBox();
+    assert.ok(navBox && navBox.height >= 44 && navBox.y + navBox.height >= 840);
+    const openStudioTouch = async () => {
+      await touchNav.getByRole('button', {name: 'Mis datos', exact: true}).tap();
+      await touchPage.getByRole('button', {name: 'Modo avanzado', exact: true}).tap();
+      await touchPage.getByRole('button', {name: /^Studio avanzado/}).tap();
+    };
+    await openStudioTouch();
     await touchPage.getByRole('button', {name: /Bornera PE.*1 módulo/}).tap();
     await studioSlot(touchPage, 1).tap();
     await studioSlot(touchPage, 1, 'Bornera PE').waitFor();
@@ -180,7 +208,7 @@ try {
     assert.equal(await touchPage.getByTestId(/^studio-wire-/).count(), 2);
 
     await touchPage.reload();
-    await touchButton('Studio').tap();
+    await openStudioTouch();
     await studioMaterials(touchPage).tap();
     await earthRow.waitFor();
     await neutralRow.waitFor();
@@ -194,7 +222,7 @@ try {
   } finally {
     await touchContext.close();
   }
-  await lessonButton('Inicio').click();
+  await nav().getByRole('button', { name: 'Trabajos', exact: true }).click();
 
   const projectMvp = 'Casa de Martín';
   const clientMvp = 'Martín Piloto';
@@ -208,29 +236,30 @@ try {
   assert.deepEqual(await pilotApi('clients'), []);
   assert.deepEqual(await pilotApi('materials'), []);
   await page.setViewportSize({width: 390, height: 844});
-  await lessonButton('Nueva obra').click();
-  await page.getByLabel('Nombre de la obra').fill(projectMvp);
-  await lessonButton('Agregar cliente').click();
+  await lessonButton('+ Nuevo presupuesto').click();
   await page.getByLabel('Nombre del cliente').fill(clientMvp);
-  await lessonButton('Guardar cliente').click();
-  await lessonButton('Guardar obra').click();
-  await page.getByRole('heading', { name: projectMvp, exact: true }).waitFor();
-  await page.getByText(clientMvp, { exact: true }).waitFor();
-  await page.getByText('Pendiente', { exact: true }).waitFor();
-  await page.getByRole('heading', { name: 'Presupuesto', exact: true }).waitFor();
+  await page.getByLabel('¿Qué trabajo vas a hacer?').fill(projectMvp);
+  await lessonButton('Siguiente').click();
+  await page.getByRole('heading', { name: '¿Qué materiales lleva?', exact: true }).waitFor();
   const pilotWork = (await pilotApi('projects')).find(row => row.name === projectMvp);
 
+  await lessonButton('Siguiente: Mano de obra').click();
   const pilotLabor = page.getByLabel('Mano de obra (pesos)', { exact: true });
   await pilotLabor.fill('100,255');
   await lessonButton('Generar presupuesto').click();
-  assert.match(await pilotLabor.evaluate(input => input.validationMessage), /importe en pesos/);
+  await page.getByRole('alert').filter({ hasText: /importe en pesos/ }).waitFor();
   await pilotLabor.fill('100,25');
   await lessonButton('Generar presupuesto').click();
-  await lessonButton('Compartir presupuesto versión 1').waitFor();
+  await page.getByRole('heading', { name: `Así lo recibe ${clientMvp}`, exact: true }).waitFor();
 
   async function verifyPilotPdf(version, total) {
-    await lessonButton(`Compartir presupuesto versión ${version}`).click();
     const downloadLink = page.getByRole('link', { name: 'Descargar PDF', exact: true });
+    await downloadLink.waitFor();
+    const versionBtn = page.getByRole('button', { name: `Ver versión ${version}`, exact: true });
+    if (await versionBtn.count()) {
+      await versionBtn.click();
+      await page.getByText(`Versión ${version}`, { exact: true }).first().waitFor();
+    }
     const href = await downloadLink.getAttribute('href');
     const id = /^\/api\/quotations\/(\d+)\/pdf$/.exec(href)?.[1];
     assert.ok(id);
@@ -241,14 +270,18 @@ try {
     const data = readFileSync(await download.path());
     assert.equal(data.subarray(0, 5).toString(), '%PDF-');
     const content = execFileSync('pdftotext', ['-', '-'], { input: data, encoding: 'utf8' });
+    assert.ok(content.includes('Gabriel Electricidad'));
+    assert.ok(content.includes('11 5555-1234'));
+    assert.ok(content.includes(`Cliente: ${clientMvp}`));
     assert.ok(content.includes(`versión ${version}`));
     assert.ok(content.includes(`Proyecto: ${projectMvp}`));
     assert.ok(content.includes(`Total: $${total}`));
+    assert.ok(content.includes('20 días'));
   }
 
   await verifyPilotPdf(1, '100,25');
-  await lessonButton('Agregar material').click();
-  await lessonButton('Nuevo material de catálogo').click();
+  await lessonButton('Editar ítems').click();
+  await lessonButton('+ Cargar material nuevo').click();
   await page.getByLabel('Nombre del material').fill(cableMvp);
   await page.getByLabel('Unidad', { exact: true }).fill('m');
   await page.getByLabel('Precio por unidad (pesos)').fill('125,00');
@@ -256,13 +289,14 @@ try {
   const pilotQuantity = page.getByLabel('Cantidad', { exact: true });
   await pilotQuantity.fill('0');
   await lessonButton('Guardar material').click();
-  assert.match(await pilotQuantity.evaluate(input => input.validationMessage), /cantidad mayor a cero/);
+  await page.getByRole('alert').filter({ hasText: /cantidad mayor a cero/ }).waitFor();
   await pilotQuantity.fill('2');
   await lessonButton('Guardar material').click();
-  await page.getByText('Electricidad Centro', { exact: true }).waitFor();
+  await page.getByText(/Electricidad Centro/).waitFor();
   const pilotMaterial = (await pilotApi('materials')).find(item => item.name === cableMvp);
   assert.equal(pilotMaterial.supplier, 'Electricidad Centro');
   assert.equal(pilotMaterial.price_cents, 12500);
+  await lessonButton('Siguiente: Mano de obra').click();
   await lessonButton('Generar presupuesto').click();
   await verifyPilotPdf(2, '350,25');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
@@ -272,33 +306,39 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.setViewportSize({width: 1280, height: 720});
 
-  await lessonButton('Materiales').click();
-  await page.getByRole('row').filter({ hasText: cableMvp }).getByText('Electricidad Centro').waitFor();
-  await lessonButton('Obras').click();
-  await lessonButton('Nueva obra').click();
-  await page.getByLabel('Nombre de la obra').fill('Segunda obra piloto');
-  await page.getByLabel('Cliente existente').selectOption(String(pilotWork.client_id));
-  await lessonButton('Guardar obra').click();
-  await page.getByRole('heading', { name: 'Segunda obra piloto', exact: true }).waitFor();
-  await page.getByText('Todavía no hay presupuestos para esta obra.', { exact: true }).waitFor();
+  await nav().getByRole('button', { name: 'Mis precios', exact: true }).click();
+  await page.getByRole('heading', { name: 'Mis precios', exact: true, level: 2 }).waitFor();
+  await page.getByText(cableMvp, { exact: true }).waitFor();
+  await page.getByText(/Electricidad Centro/).waitFor();
+  assert.equal(await page.getByText(/centavos/i).count(), 0);
+  assert.equal(await page.locator('table').count(), 0);
+
+  // Segunda obra: prueba Tablero visual → Presupuesto guardado en PostgreSQL.
+  await nav().getByRole('button', { name: 'Trabajos', exact: true }).click();
+  await lessonButton('+ Nuevo presupuesto').click();
+  await page.getByLabel('Elegir cliente guardado (opcional)').selectOption(String(pilotWork.client_id));
+  await page.getByLabel('¿Qué trabajo vas a hacer?').fill('Segunda obra piloto');
+  await lessonButton('Siguiente').click();
+  await page.getByRole('heading', { name: '¿Qué materiales lleva?', exact: true }).waitFor();
   assert.equal(await page.getByText(cableMvp, { exact: true }).count(), 0);
   assert.equal((await pilotApi('clients')).length, 1);
-  await lessonButton('Agregar material').click();
-  await page.getByLabel('Material del catálogo').selectOption(String(pilotMaterial.id));
-  await pilotQuantity.fill('1');
-  await lessonButton('Guardar material').click();
-  await lessonButton(`Editar cantidad de ${cableMvp}`).click();
-  await pilotQuantity.fill('3');
-  await lessonButton('Guardar material').click();
-  await page.getByText(/^3 m ·/).waitFor();
-  await lessonButton(`Quitar ${cableMvp} de la obra`).click();
-  await page.getByText('Podés presupuestar solo la mano de obra y agregar materiales cuando los tengas.').waitFor();
-  await lessonButton('Inicio').click();
+  await page.getByRole('button', { name: /Armar tablero visual/ }).click();
+  await page.getByRole('button', { name: /\+ Diferencial 2x40A 30mA/ }).click();
+  await page.getByRole('button', { name: /\+ Térmica 2x16A \(tomas\)/ }).click();
+  await page.getByText('4 / 12 módulos', { exact: true }).waitFor();
+  await page.getByRole('button', { name: /Sumar 2 piezas al presupuesto/ }).click();
+  await page.getByText('Diferencial 2x40A 30mA', { exact: true }).waitFor();
+  await page.getByText('Térmica 2x16A (tomas)', { exact: true }).waitFor();
+  const secondWork = (await pilotApi('projects')).find(row => row.name === 'Segunda obra piloto');
+  const savedBoard = await pilotApi(`projects/${secondWork.id}/board-design`);
+  assert.equal(savedBoard.parts.length, 2);
+
+  await nav().getByRole('button', { name: 'Trabajos', exact: true }).click();
   await page.reload();
-  await lessonButton(projectMvp).click();
+  await page.getByRole('button', { name: new RegExp(projectMvp) }).click();
   await verifyPilotPdf(1, '100,25');
 
-  await lessonButton('Lecciones').click();
+  await openMore(/^Capacitación/);
   await lessonButton('Iluminación').press('Enter');
   await page.getByRole('heading', { name: 'Iluminación' }).waitFor();
   await page.keyboard.press('Tab');
@@ -330,8 +370,7 @@ try {
   };
   page.on('request', recordWrite);
   await page.setViewportSize({width: 390, height: 844});
-  await lessonButton('Inicio').click();
-  await lessonButton('Abrir capacitación').press('Enter');
+  await openMore(/^Capacitación/);
   await page.getByRole('heading', {name: 'Electricidad domiciliaria'}).waitFor();
   assert.equal(await page.locator('.lesson-module').count(), 7);
   assert.equal(await page.locator('.lesson-catalog button').count(), 38);
@@ -390,15 +429,17 @@ try {
   await lessonButton('Circuito, hora, humedad y cargas conectadas').press('Enter');
   await page.getByText(/^Correcto\./).waitFor();
   await lessonButton('Siguiente lección').press('Enter');
-  await lessonButton('Ir a Obras').press('Enter');
-  await page.getByRole('heading', {name: 'Obras', exact: true, level: 2}).waitFor();
+  await lessonButton('Ir a Trabajos').press('Enter');
+  await page.getByRole('heading', {name: 'Tus trabajos', exact: true, level: 2}).waitFor();
   await page.getByText(projectMvp, {exact: true}).waitFor();
-  await lessonButton('Clientes').click();
+  await openMore(/^Clientes/);
   await page.getByRole('heading', {name: 'Clientes', exact: true, level: 2}).waitFor();
   await page.getByText(clientMvp, {exact: true}).waitFor();
-  await lessonButton('Materiales').click();
-  await page.getByRole('heading', {name: 'Materiales', exact: true, level: 2}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await lessonButton('Mis precios').click();
+  await page.getByRole('heading', {name: 'Mis precios', exact: true, level: 2}).waitFor();
   await page.getByText(cableMvp, {exact: true}).waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   page.off('request', recordWrite);
   assert.deepEqual(practiceWrites, []);
   await page.setViewportSize({width: 1280, height: 720});
@@ -428,7 +469,7 @@ try {
   assert.equal(sql("SELECT count(*) FROM activities WHERE description='Visita de ejemplo'"), '0');
 
   async function create(section, values) {
-    await page.getByRole('button', { name: section, exact: true }).click();
+    await openMore(section);
     for (const [label, value] of Object.entries(values)) {
       const field = page.getByLabel(label);
       if (await field.evaluate(element => element.tagName === 'SELECT')) {
@@ -445,18 +486,24 @@ try {
     return (await result.json()).id;
   }
 
-  await create('Clientes', { Nombre: 'Cliente E2E' });
+  await openMore(/^Clientes/);
+  await lessonButton('Agregar cliente').click();
+  await page.getByLabel('Nombre', { exact: true }).fill('Cliente E2E');
+  const clientResp = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/clients'));
+  await lessonButton('Guardar cliente').click();
+  assert.equal((await clientResp).status(), 200);
+  await page.getByText('Cliente E2E', { exact: true }).waitFor();
+
   const project = await create('Proyectos', { Nombre: 'Proyecto E2E', 'ID de cliente': 'Cliente E2E' });
   const boardE2E = await create('Tableros', { 'ID de proyecto': 'Proyecto E2E', Nombre: 'Tablero E2E' });
   const circuitE2E = await create('Circuitos', { 'ID de tablero': 'Tablero E2E', Identificador: 'C1', 'Potencia (W)': '100', 'Tensión (V)': '220', Protección: '10 A', 'Sección (mm²)': '2.5', 'Longitud (m)': '5' });
-  await lessonButton('Lecciones').click();
-  await lessonButton('Clientes').click();
-  await page.getByRole('cell', { name: 'Cliente E2E', exact: true }).waitFor();
-  await lessonButton('Proyectos').click();
+  await openMore(/^Capacitación/);
+  await openMore(/^Clientes/);
+  await page.getByText('Cliente E2E', { exact: true }).waitFor();
+  await openMore('Proyectos');
   await page.getByRole('cell', { name: 'Proyecto E2E', exact: true }).waitFor();
 
   // Unifilar por obra (U1-U5).
-  await page.getByRole('button', { name: 'Proyectos', exact: true }).click();
   // U1: el menú general ya no tiene el acceso unificado.
   assert.equal(await page.getByRole('button', { name: 'Unifilar', exact: true }).count(), 0);
 
@@ -592,7 +639,7 @@ try {
   const badDrawing = {...savedDrawing,wires:[{kind:'Fase',from:'src.bad',to:'lamp.L'}]};
   assert.equal((await page.request.put(base+'/api/'+schemePath+'/'+savedScheme.id,{headers:{Origin:base},data:badDrawing})).status(),400);
   await page.reload();
-  await button('Proyectos').click();
+  await openMore('Proyectos');
   await enterSchemes();
   await button('Abrir Luz de escalera').click();
   await page.getByText(/Lámpara 1 · Encendida · camino cerrado · 220 V/).waitFor();
@@ -615,7 +662,15 @@ try {
   await page.getByText('Cables y componentes (3 cables)').click();
   await button('Quitar cable').last().click();
   await page.getByText(/Lámpara 1 · Apagada/).waitFor();
-  await create('Materiales', { Nombre: 'Cable E2E', Unidad: 'm', 'Precio (centavos)': '12500' });
+  await lessonButton('Mis precios').click();
+  await lessonButton('Agregar material').click();
+  await page.getByLabel('Nombre del material').fill('Cable E2E');
+  await page.getByLabel('Unidad', { exact: true }).fill('m');
+  await page.getByLabel('Precio por unidad (pesos)').fill('125,00');
+  const matResp = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/materials'));
+  await lessonButton('Guardar material').click();
+  assert.equal((await matResp).status(), 200);
+  await page.getByText('Cable E2E', { exact: true }).waitFor();
   await create('Cómputo', { 'ID de proyecto': 'Proyecto E2E', 'ID de material': 'Cable E2E', Cantidad: '2' });
   const quote = await create('Presupuestos', { 'Obra del presupuesto': 'Proyecto E2E', 'Mano de obra (pesos)': '100,25' });
   const quoteRow = page.getByRole('row').filter({ has: page.locator(`a[href="/api/quotations/${quote}/pdf"]`) });
@@ -640,7 +695,7 @@ try {
   await renameProject('Proyecto E2E');
   await create('Actividades', { 'ID de proyecto': 'Proyecto E2E', Descripción: 'Visita E2E', Fecha: '2026-11-16' });
 
-  await page.getByRole('button', { name: 'Planos', exact: true }).click();
+  await openMore('Planos');
   const select = page.getByLabel('Proyecto', { exact: true });
   await select.locator('option').filter({ hasText: 'Proyecto E2E' }).waitFor({ state: 'attached' });
   await select.selectOption(String(project));
@@ -672,10 +727,10 @@ try {
   execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'up', '-d', '--wait', '--wait-timeout', '180'], { stdio: 'inherit' });
   base = `http://${execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'port', 'frontend', '8080'], { encoding: 'utf8' }).trim()}`;
   await page.goto(base);
-  await lessonButton('Obras').click();
-  await lessonButton(projectMvp).click();
+  await nav().getByRole('button', { name: 'Trabajos', exact: true }).click();
+  await page.getByRole('button', { name: new RegExp(projectMvp) }).click();
   await verifyPilotPdf(2, '350,25');
-  await page.getByRole('button', { name: 'Planos', exact: true }).click();
+  await openMore('Planos');
   await select.locator('option').filter({ hasText: 'Proyecto E2E' }).waitFor({ state: 'attached' });
   await select.selectOption(String(project));
   await page.getByAltText('Plano cargado del proyecto').waitFor();

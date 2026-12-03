@@ -18,7 +18,9 @@ async function openStudio() {
   const user = userEvent.setup();
   vi.stubGlobal('fetch', vi.fn(async () => ({ok: true, status: 200, json: async () => []})));
   render(<App />);
-  await user.click(await screen.findByRole('button', {name: 'Studio'}));
+  await user.click(await screen.findByRole('button', {name: 'Mis datos'}));
+  await user.click(await screen.findByRole('button', {name: 'Modo avanzado'}));
+  await user.click(await screen.findByRole('button', {name: /^Studio avanzado/}));
   return user;
 }
 
@@ -32,7 +34,7 @@ afterEach(() => {
 it('abre Studio con un gabinete DIN vacío y las cuatro familias de montaje', async () => {
   await openStudio();
 
-  expect(screen.getByRole('heading', {name: 'Studio'})).toBe(document.activeElement);
+  expect(screen.getByRole('heading', {name: 'Studio avanzado'})).toBe(document.activeElement);
   expect(screen.getByRole('heading', {name: 'Gabinete DIN'})).toBeTruthy();
   expect(screen.getAllByRole('button', {name: /^Posición \d+: libre$/})).toHaveLength(12);
   expect(screen.getByLabelText('Nombre del proyecto')).toHaveProperty('value', 'Tablero sin título');

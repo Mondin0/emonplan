@@ -35,6 +35,7 @@ Ejecutá estos comandos desde la raíz del proyecto:
 | `make up` | Construye e inicia los servicios en segundo plano; requiere `.env`. |
 | `make down` | Detiene y elimina los contenedores y la red, pero conserva el volumen de datos y `.env`. |
 | `make logs` | Muestra los registros de los servicios; salí con `Ctrl+C`. |
+| `make doctor` | Verifica en solo lectura prerequisitos, `.env` (sin mostrar secretos) y salud de la instancia local. |
 | `make dev` | Inicia el entorno de desarrollo con recarga automática. |
 | `make test` | Ejecuta las pruebas locales y compila el frontend. |
 | `make test-integration` | Ejecuta las pruebas PostgreSQL con `TEST_DATABASE_URL` configurada. |

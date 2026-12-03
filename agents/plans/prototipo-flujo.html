@@ -1,0 +1,910 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>EmonPlan · Prototipo simple</title>
+  <style>
+    :root {
+      --bg: #eef2f1;
+      --surface: #ffffff;
+      --ink: #12262b;
+      --muted: #546b70;
+      --line: #d6e0de;
+      --brand: #0a7c6e;
+      --brand-dark: #075e53;
+      --brand-soft: #e4f4f1;
+      --wa: #169c4b;
+      --warn-bg: #fff5e2;
+      --warn-ink: #8a5300;
+      --ok-bg: #e3f5ea;
+      --ok-ink: #146338;
+      --danger: #b42318;
+      --radius: 14px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #dce4e3;
+      color: var(--ink);
+      line-height: 1.45;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .app-shell {
+      max-width: 460px;
+      min-height: 100dvh;
+      margin: 0 auto;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 0 36px rgba(18, 38, 43, .12);
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--ink);
+      color: #fff;
+      padding: .85rem 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: .75rem;
+    }
+    .topbar-left { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+    .topbar h1 { margin: 0; font-size: 1.08rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .badge-proto {
+      font-size: .7rem;
+      font-weight: 700;
+      background: rgba(255,255,255,.15);
+      color: #bceae2;
+      padding: .2rem .55rem;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .back-btn {
+      background: rgba(255,255,255,.14);
+      color: #fff;
+      border: 0;
+      border-radius: 10px;
+      padding: .45rem .75rem;
+      font-size: .9rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .content {
+      flex: 1;
+      padding: 1rem 1rem 5.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: .9rem;
+    }
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: .35rem;
+    }
+    .step-bar {
+      height: 5px;
+      border-radius: 999px;
+      background: #cfd9d8;
+    }
+    .step-bar.done, .step-bar.now { background: var(--brand); }
+    .step-label {
+      font-size: .82rem;
+      font-weight: 700;
+      color: var(--brand);
+      margin: 0;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .screen-title { margin: .15rem 0 .25rem; font-size: 1.45rem; line-height: 1.2; }
+    .screen-sub { margin: 0; color: var(--muted); font-size: .95rem; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 1rem;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: .5rem;
+      width: 100%;
+      min-height: 50px;
+      padding: .75rem 1rem;
+      border: 0;
+      border-radius: 12px;
+      font: inherit;
+      font-weight: 700;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--brand); color: #fff; }
+    .btn-primary:active { background: var(--brand-dark); }
+    .btn-wa { background: var(--wa); color: #fff; }
+    .btn-soft { background: var(--brand-soft); color: var(--brand-dark); border: 1px solid #b5dcd5; }
+    .btn-outline { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+    .btn-sm { min-height: 40px; padding: .45rem .75rem; font-size: .88rem; width: auto; }
+    .btn-danger-txt { background: transparent; color: var(--danger); border: 1px solid #f0c7c4; min-height: 38px; padding: .35rem .65rem; font-size: .84rem; width: auto; }
+
+    .work-card {
+      width: 100%;
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 1rem;
+      display: grid;
+      gap: .4rem;
+      cursor: pointer;
+      font: inherit;
+      color: inherit;
+    }
+    .work-card:hover { border-color: var(--brand); }
+    .work-top { display: flex; justify-content: space-between; align-items: start; gap: .5rem; }
+    .work-name { font-weight: 700; font-size: 1.05rem; }
+    .chip {
+      font-size: .75rem;
+      font-weight: 700;
+      padding: .2rem .6rem;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .chip-ok { background: var(--ok-bg); color: var(--ok-ink); }
+    .chip-warn { background: var(--warn-bg); color: var(--warn-ink); }
+    .work-bottom { display: flex; justify-content: space-between; align-items: baseline; color: var(--muted); font-size: .9rem; }
+    .work-total { font-weight: 800; color: var(--ink); font-size: 1.05rem; }
+
+    label.field { display: grid; gap: .35rem; font-weight: 700; font-size: .92rem; }
+    label.field + label.field { margin-top: .85rem; }
+    input[type="text"], input[type="tel"], input[type="number"], select {
+      width: 100%;
+      min-height: 48px;
+      padding: .7rem .85rem;
+      border: 1.5px solid #c3d1cf;
+      border-radius: 10px;
+      font: inherit;
+      font-size: 1rem;
+      background: #fff;
+      color: var(--ink);
+    }
+    input:focus, select:focus { outline: 3px solid #f0b44c; border-color: var(--brand); }
+
+    .chips { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .45rem; }
+    .quick-chip {
+      border: 1px solid #bfd2cf;
+      background: #f6faf9;
+      color: var(--ink);
+      border-radius: 999px;
+      padding: .4rem .75rem;
+      font: inherit;
+      font-size: .85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .quick-chip:hover { background: var(--brand-soft); border-color: var(--brand); }
+
+    .item-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: .4rem .6rem;
+      padding: .75rem 0;
+      border-bottom: 1px solid #e6eeec;
+      align-items: center;
+    }
+    .item-row:last-child { border-bottom: 0; padding-bottom: 0; }
+    .item-title { font-weight: 700; font-size: .96rem; }
+    .item-sub { color: var(--muted); font-size: .86rem; }
+    .item-controls { display: flex; align-items: center; gap: .4rem; margin-top: .35rem; flex-wrap: wrap; }
+    .mini-input {
+      width: 5.2rem !important;
+      min-height: 38px !important;
+      padding: .35rem .5rem !important;
+      font-size: .92rem !important;
+    }
+    .price-input { width: 7rem !important; }
+
+    /* DIN rail ultra simple */
+    .din-box {
+      background: #162e36;
+      color: #fff;
+      border-radius: var(--radius);
+      padding: .9rem;
+    }
+    .din-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: .7rem; font-size: .88rem; color: #c4deda; }
+    .din-rail {
+      display: flex;
+      align-items: stretch;
+      gap: 3px;
+      min-height: 112px;
+      padding: 8px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, #254049 0 34%, #9bb0b2 34% 40%, #c8d6d7 40% 60%, #9bb0b2 60% 66%, #254049 66% 100%);
+      overflow-x: auto;
+    }
+    .din-empty {
+      margin: auto;
+      color: #d6e8e5;
+      font-size: .88rem;
+      text-align: center;
+      background: rgba(18, 38, 43, .78);
+      padding: .5rem .8rem;
+      border-radius: 8px;
+    }
+    .din-mod {
+      flex: 0 0 auto;
+      border: 0;
+      border-radius: 6px;
+      padding: .35rem .3rem;
+      background: #f4f7f6;
+      color: #162e36;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      font-family: inherit;
+      position: relative;
+      box-shadow: 0 2px 4px rgba(0,0,0,.35);
+    }
+    .din-mod.w2 { width: 58px; }
+    .din-mod.w1 { width: 34px; }
+    .din-bar { width: 100%; height: 5px; border-radius: 3px; }
+    .din-switch { width: 72%; height: 14px; border-radius: 3px; background: #2c4650; }
+    .din-mod strong { font-size: .72rem; line-height: 1.05; text-align: center; }
+    .din-mod small { font-size: .64rem; color: #51686d; }
+    .din-hint { margin: .55rem 0 0; font-size: .8rem; color: #bfd6d4; }
+
+    .part-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: .55rem;
+    }
+    .part-btn {
+      background: #fff;
+      border: 1.5px solid var(--line);
+      border-radius: 12px;
+      padding: .65rem .7rem;
+      text-align: left;
+      cursor: pointer;
+      font: inherit;
+      color: var(--ink);
+      display: grid;
+      gap: .15rem;
+    }
+    .part-btn:active { background: var(--brand-soft); border-color: var(--brand); }
+    .part-btn strong { font-size: .92rem; }
+    .part-btn span { font-size: .8rem; color: var(--muted); }
+
+    .total-banner {
+      background: var(--ink);
+      color: #fff;
+      border-radius: var(--radius);
+      padding: 1rem 1.1rem;
+      display: grid;
+      gap: .35rem;
+    }
+    .total-line { display: flex; justify-content: space-between; font-size: .92rem; color: #c7ddda; }
+    .total-big {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-top: .45rem;
+      margin-top: .25rem;
+      border-top: 1px solid rgba(255,255,255,.18);
+      font-size: 1.35rem;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    /* PDF preview card */
+    .quote-paper {
+      background: #fff;
+      border: 1px solid #c9d5d3;
+      border-radius: 12px;
+      padding: 1.1rem;
+      box-shadow: 0 4px 14px rgba(18, 38, 43, .08);
+      font-size: .9rem;
+    }
+    .quote-head {
+      display: flex;
+      justify-content: space-between;
+      gap: .75rem;
+      padding-bottom: .75rem;
+      border-bottom: 2px solid var(--brand);
+      margin-bottom: .75rem;
+    }
+    .quote-head strong { display: block; font-size: 1rem; }
+    .quote-head small { color: var(--muted); display: block; }
+    .quote-table { width: 100%; border-collapse: collapse; margin: .6rem 0; font-size: .86rem; }
+    .quote-table th, .quote-table td { padding: .4rem .2rem; border-bottom: 1px solid #e6eeec; text-align: left; }
+    .quote-table th:last-child, .quote-table td:last-child { text-align: right; }
+    .quote-foot { margin-top: .75rem; padding-top: .6rem; border-top: 1px dashed var(--line); font-size: .8rem; color: var(--muted); }
+
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 5.2rem;
+      transform: translateX(-50%);
+      background: #12262b;
+      color: #fff;
+      padding: .7rem 1rem;
+      border-radius: 999px;
+      font-size: .88rem;
+      font-weight: 600;
+      box-shadow: 0 6px 20px rgba(0,0,0,.25);
+      z-index: 50;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 460px;
+      background: #fff;
+      border-top: 1px solid var(--line);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      z-index: 30;
+    }
+    .nav-btn {
+      border: 0;
+      background: transparent;
+      padding: .55rem .25rem .6rem;
+      display: grid;
+      justify-items: center;
+      gap: .2rem;
+      font: inherit;
+      font-size: .78rem;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .nav-btn.active { color: var(--brand); }
+    .nav-btn svg { width: 22px; height: 22px; stroke: currentColor; fill: none; stroke-width: 2; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+    .stack { display: grid; gap: .65rem; }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar" id="topbar"></header>
+  <main class="content" id="app"></main>
+  <nav class="bottom-nav" id="bottom-nav" aria-label="Menú principal"></nav>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script>
+const ars = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
+const todayStr = new Date().toLocaleDateString('es-AR');
+
+const boardCatalog = [
+  { id: 'dif40', name: 'Diferencial 2x40A 30mA', short: 'DIF 40A', width: 2, color: '#0e7c7b', price: 42000 },
+  { id: 'tm10',  name: 'Térmica 2x10A (luces)',  short: 'TM 10A',  width: 2, color: '#b4690e', price: 14500 },
+  { id: 'tm16',  name: 'Térmica 2x16A (tomas)',  short: 'TM 16A',  width: 2, color: '#b4690e', price: 15000 },
+  { id: 'tm20',  name: 'Térmica 2x20A (aire)',   short: 'TM 20A',  width: 2, color: '#b4690e', price: 16500 },
+  { id: 'tm25',  name: 'Térmica 2x25A (gral)',   short: 'TM 25A',  width: 2, color: '#8f3f1d', price: 18000 },
+  { id: 'born',  name: 'Bornera N / Tierra',     short: 'N/PE',    width: 1, color: '#2b6cb0', price: 4500 },
+];
+
+const state = {
+  tab: 'trabajos', // trabajos | precios | perfil
+  wizard: null,    // null | { step: 1..4 | 'tablero', client, title, board: [], items: [], labor, validity }
+  profile: {
+    name: 'Gabriel Electricidad',
+    phone: '11 5555-1234',
+    validity: 15,
+  },
+  prices: [
+    { id: 1, name: 'Cable 2,5 mm²', unit: 'm', price: 950 },
+    { id: 2, name: 'Cable 1,5 mm²', unit: 'm', price: 680 },
+    { id: 3, name: 'Gabinete 12 módulos', unit: 'u', price: 24000 },
+    { id: 4, name: 'Diferencial 2x40A 30mA', unit: 'u', price: 42000 },
+    { id: 5, name: 'Térmica 2x16A (tomas)', unit: 'u', price: 15000 },
+    { id: 6, name: 'Térmica 2x10A (luces)', unit: 'u', price: 14500 },
+  ],
+  works: [
+    {
+      id: 1,
+      title: 'Cambio de tablero cocina',
+      client: 'Martín',
+      status: 'Enviado',
+      date: todayStr,
+      labor: 65000,
+      items: [
+        { name: 'Diferencial 2x40A 30mA', unit: 'u', qty: 1, price: 42000 },
+        { name: 'Térmica 2x16A (tomas)', unit: 'u', qty: 2, price: 15000 },
+        { name: 'Gabinete 12 módulos', unit: 'u', qty: 1, price: 24000 },
+      ],
+    },
+    {
+      id: 2,
+      title: 'Agregar 2 tomas en dormitorio',
+      client: 'Laura',
+      status: 'Borrador',
+      date: todayStr,
+      labor: 35000,
+      items: [
+        { name: 'Cable 2,5 mm²', unit: 'm', qty: 15, price: 950 },
+      ],
+    },
+  ],
+};
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+}
+
+function workTotal(w) {
+  const mats = w.items.reduce((sum, i) => sum + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+  return mats + (Number(w.labor) || 0);
+}
+
+function startNewQuote() {
+  state.wizard = {
+    step: 1,
+    client: '',
+    title: '',
+    board: [],
+    items: [],
+    labor: '',
+    validity: state.profile.validity,
+  };
+  render();
+}
+
+function openExistingWork(id) {
+  const w = state.works.find(x => x.id === id);
+  if (!w) return;
+  state.wizard = {
+    existingId: w.id,
+    step: 4,
+    client: w.client,
+    title: w.title,
+    board: [],
+    items: w.items.map(i => ({ ...i })),
+    labor: w.labor,
+    validity: state.profile.validity,
+  };
+  render();
+}
+
+function usedModules(board) {
+  return board.reduce((s, p) => s + p.width, 0);
+}
+
+function addBoardPart(partId) {
+  const spec = boardCatalog.find(p => p.id === partId);
+  if (!spec) return;
+  if (usedModules(state.wizard.board) + spec.width > 12) {
+    showToast('El tablero de 12 módulos ya está lleno');
+    return;
+  }
+  state.wizard.board.push({ ...spec, uid: Date.now() + Math.random() });
+  render();
+}
+
+function removeBoardPart(uid) {
+  state.wizard.board = state.wizard.board.filter(p => p.uid !== uid);
+  render();
+}
+
+function applyBoardToQuote() {
+  const counts = new Map();
+  for (const p of state.wizard.board) {
+    const prev = counts.get(p.name) || { name: p.name, unit: 'u', qty: 0, price: p.price, fromBoard: true };
+    prev.qty += 1;
+    counts.set(p.name, prev);
+  }
+  // Keep manual non-board items and replace previous board items
+  const manual = state.wizard.items.filter(i => !i.fromBoard);
+  state.wizard.items = [...counts.values(), ...manual];
+  state.wizard.step = 2;
+  showToast('Piezas del tablero sumadas al presupuesto');
+  render();
+}
+
+function addManualMaterial(selectId) {
+  const sel = document.getElementById(selectId);
+  const priceObj = state.prices.find(p => String(p.id) === sel.value);
+  if (!priceObj) return;
+  const existing = state.wizard.items.find(i => i.name === priceObj.name);
+  if (existing) existing.qty = Number(existing.qty) + 1;
+  else state.wizard.items.push({ name: priceObj.name, unit: priceObj.unit, qty: 1, price: priceObj.price });
+  render();
+}
+
+function saveWizard(status) {
+  const w = state.wizard;
+  const record = {
+    id: w.existingId || Date.now(),
+    title: w.title.trim() || 'Trabajo sin título',
+    client: w.client.trim() || 'Cliente',
+    status,
+    date: todayStr,
+    labor: Number(w.labor) || 0,
+    items: w.items.filter(i => Number(i.qty) > 0),
+  };
+  const idx = state.works.findIndex(x => x.id === record.id);
+  if (idx >= 0) state.works[idx] = record;
+  else state.works.unshift(record);
+  state.wizard = null;
+  state.tab = 'trabajos';
+  showToast(status === 'Enviado' ? 'Presupuesto guardado como Enviado' : 'Guardado en tus trabajos');
+  render();
+}
+
+function renderTopbar() {
+  const el = document.getElementById('topbar');
+  if (state.wizard) {
+    const backAction = state.wizard.step === 'tablero'
+      ? `state.wizard.step=2;render()`
+      : state.wizard.step === 1
+        ? `state.wizard=null;render()`
+        : `state.wizard.step=state.wizard.step-1;render()`;
+    const title = state.wizard.step === 'tablero' ? 'Armar tablero' : 'Nuevo presupuesto';
+    el.innerHTML = `
+      <div class="topbar-left">
+        <button class="back-btn" onclick="${backAction}">← Atrás</button>
+        <h1>${title}</h1>
+      </div>
+      <span class="badge-proto">Prototipo</span>
+    `;
+  } else {
+    el.innerHTML = `
+      <div class="topbar-left">
+        <h1>⚡ EmonPlan</h1>
+      </div>
+      <span class="badge-proto">Prototipo</span>
+    `;
+  }
+}
+
+function renderNav() {
+  const el = document.getElementById('bottom-nav');
+  if (state.wizard) { el.style.display = 'none'; return; }
+  el.style.display = 'grid';
+  const items = [
+    { id: 'trabajos', label: 'Trabajos', icon: '<path d="M3 7h18v12H3z"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>' },
+    { id: 'precios',  label: 'Mis precios', icon: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>' },
+    { id: 'perfil',   label: 'Mis datos', icon: '<circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 14.5-4 16 0"/>' },
+  ];
+  el.innerHTML = items.map(it => `
+    <button class="nav-btn ${state.tab === it.id ? 'active' : ''}" onclick="state.tab='${it.id}';render()">
+      <svg viewBox="0 0 24 24">${it.icon}</svg>
+      <span>${it.label}</span>
+    </button>
+  `).join('');
+}
+
+function renderWizard() {
+  const w = state.wizard;
+  const app = document.getElementById('app');
+
+  if (w.step === 'tablero') {
+    const used = usedModules(w.board);
+    app.innerHTML = `
+      <p class="step-label">Paso 2 · Tablero visual</p>
+      <h2 class="screen-title">Tocá las piezas para armarlo</h2>
+      <p class="screen-sub">Se colocan solas en el riel. Tocá una pieza del tablero para sacarla.</p>
+
+      <div class="din-box">
+        <div class="din-header">
+          <strong>Gabinete 12 módulos</strong>
+          <span>${used} / 12 módulos</span>
+        </div>
+        <div class="din-rail">
+          ${w.board.length === 0
+            ? '<div class="din-empty">Todavía vacío · Tocá abajo para agregar térmicas o diferencial</div>'
+            : w.board.map(p => `
+              <button class="din-mod w${p.width}" onclick="removeBoardPart(${p.uid})" title="Tocá para quitar">
+                <span class="din-bar" style="background:${p.color}"></span>
+                <strong>${p.short}</strong>
+                <span class="din-switch"></span>
+                <small>Quitar</small>
+              </button>
+            `).join('')}
+        </div>
+        <p class="din-hint">Tip: no hace falta cablear para presupuestar. Al confirmar se suman directo a tu lista.</p>
+      </div>
+
+      <div class="part-grid">
+        ${boardCatalog.map(p => `
+          <button class="part-btn" onclick="addBoardPart('${p.id}')">
+            <strong>+ ${p.name}</strong>
+            <span>${p.width} ${p.width === 1 ? 'módulo' : 'módulos'} · ${ars.format(p.price)}</span>
+          </button>
+        `).join('')}
+      </div>
+
+      <button class="btn btn-primary" onclick="applyBoardToQuote()" ${w.board.length === 0 ? 'style="opacity:.6"' : ''}>
+        ✓ Sumar ${w.board.length} ${w.board.length === 1 ? 'pieza' : 'piezas'} al presupuesto
+      </button>
+    `;
+    return;
+  }
+
+  const stepper = `
+    <div class="stepper" aria-label="Progreso">
+      ${[1,2,3,4].map(n => `<div class="step-bar ${n < w.step ? 'done' : n === w.step ? 'now' : ''}"></div>`).join('')}
+    </div>
+  `;
+
+  if (w.step === 1) {
+    app.innerHTML = `
+      ${stepper}
+      <p class="step-label">Paso 1 de 4</p>
+      <h2 class="screen-title">¿Para quién es el trabajo?</h2>
+      <p class="screen-sub">Dos datos cortos para identificar el presupuesto.</p>
+
+      <div class="card">
+        <label class="field">
+          Nombre del cliente
+          <input id="w-client" type="text" placeholder="Ej. Martín" value="${w.client}">
+        </label>
+        <label class="field">
+          ¿Qué trabajo vas a hacer?
+          <input id="w-title" type="text" placeholder="Ej. Cambio de tablero cocina" value="${w.title}">
+        </label>
+        <div class="chips">
+          ${['Cambio de tablero', 'Agregar tomas', 'Instalación luces', 'Buscar fuga'].map(s =>
+            `<button type="button" class="quick-chip" onclick="document.getElementById('w-title').value='${s}'">${s}</button>`
+          ).join('')}
+        </div>
+      </div>
+
+      <button class="btn btn-primary" onclick="
+        const c = document.getElementById('w-client').value.trim();
+        const t = document.getElementById('w-title').value.trim();
+        if (!c || !t) { showToast('Completá cliente y trabajo'); return; }
+        state.wizard.client = c; state.wizard.title = t; state.wizard.step = 2; render();
+      ">Siguiente →</button>
+    `;
+    return;
+  }
+
+  if (w.step === 2) {
+    const matTotal = w.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+    app.innerHTML = `
+      ${stepper}
+      <p class="step-label">Paso 2 de 4</p>
+      <h2 class="screen-title">¿Qué materiales lleva?</h2>
+      <p class="screen-sub">Podés armar el tablero visual o sumar materiales sueltos (si es solo mano de obra, tocá Siguiente).</p>
+
+      <button class="btn btn-soft" onclick="state.wizard.step='tablero';render()">
+        ⚡ Armar tablero visual (${w.board.length ? w.board.length + ' piezas' : 'opcional'})
+      </button>
+
+      <div class="card stack">
+        <label class="field">
+          Agregar material rápido
+          <div style="display:flex;gap:.5rem;">
+            <select id="mat-pick">
+              ${state.prices.map(p => `<option value="${p.id}">${p.name} (${ars.format(p.price)} / ${p.unit})</option>`).join('')}
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" onclick="addManualMaterial('mat-pick')">+ Sumar</button>
+          </div>
+        </label>
+
+        ${w.items.length === 0
+          ? `<p class="screen-sub">Todavía no agregaste materiales.</p>`
+          : `<div>${w.items.map((item, idx) => `
+              <div class="item-row">
+                <div>
+                  <div class="item-title">${item.name}</div>
+                  <div class="item-controls">
+                    <input class="mini-input" type="number" min="1" value="${item.qty}" aria-label="Cantidad"
+                      onchange="state.wizard.items[${idx}].qty = Number(this.value) || 1; render()">
+                    <span class="item-sub">${item.unit} × $</span>
+                    <input class="mini-input price-input" type="number" min="0" value="${item.price}" aria-label="Precio"
+                      onchange="state.wizard.items[${idx}].price = Number(this.value) || 0; render()">
+                  </div>
+                </div>
+                <div style="text-align:right">
+                  <strong>${ars.format((Number(item.qty)||0) * (Number(item.price)||0))}</strong><br>
+                  <button class="btn btn-danger-txt" style="margin-top:.3rem" onclick="state.wizard.items.splice(${idx},1);render()">Quitar</button>
+                </div>
+              </div>
+            `).join('')}</div>
+            <div style="display:flex;justify-content:space-between;padding-top:.5rem;font-weight:800;">
+              <span>Subtotal materiales</span><span>${ars.format(matTotal)}</span>
+            </div>`
+        }
+      </div>
+
+      <button class="btn btn-primary" onclick="state.wizard.step=3;render()">Siguiente: Mano de obra →</button>
+    `;
+    return;
+  }
+
+  if (w.step === 3) {
+    const mats = w.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+    const labor = Number(w.labor) || 0;
+    app.innerHTML = `
+      ${stepper}
+      <p class="step-label">Paso 3 de 4</p>
+      <h2 class="screen-title">¿Cuánto cobrás de mano de obra?</h2>
+      <p class="screen-sub">Ingresá tu valor en pesos. Abajo ves el total final al instante.</p>
+
+      <div class="card">
+        <label class="field">
+          Mano de obra ($)
+          <input id="w-labor" type="number" inputmode="numeric" placeholder="Ej. 65000" value="${w.labor}"
+            oninput="state.wizard.labor = this.value; document.getElementById('live-labor').textContent = ars.format(Number(this.value)||0); document.getElementById('live-total').textContent = ars.format(${mats} + (Number(this.value)||0));">
+        </label>
+        <div class="chips">
+          ${[35000, 50000, 80000, 120000].map(v =>
+            `<button type="button" class="quick-chip" onclick="state.wizard.labor=${v};render()">${ars.format(v)}</button>`
+          ).join('')}
+        </div>
+      </div>
+
+      <div class="total-banner">
+        <div class="total-line"><span>Materiales</span><span>${ars.format(mats)}</span></div>
+        <div class="total-line"><span>Mano de obra</span><span id="live-labor">${ars.format(labor)}</span></div>
+        <div class="total-big"><span>Total</span><span id="live-total">${ars.format(mats + labor)}</span></div>
+      </div>
+
+      <button class="btn btn-primary" onclick="state.wizard.step=4;render()">Ver presupuesto listo →</button>
+    `;
+    return;
+  }
+
+  // Step 4: Ready to share
+  const mats = w.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+  const labor = Number(w.labor) || 0;
+  const total = mats + labor;
+  app.innerHTML = `
+    ${stepper}
+    <p class="step-label">Paso 4 de 4 · Listo</p>
+    <h2 class="screen-title">Así lo recibe ${w.client}</h2>
+
+    <div class="quote-paper">
+      <div class="quote-head">
+        <div>
+          <strong>${state.profile.name}</strong>
+          <small>Tel: ${state.profile.phone}</small>
+        </div>
+        <div style="text-align:right">
+          <strong>PRESUPUESTO</strong>
+          <small>${todayStr}</small>
+        </div>
+      </div>
+      <div><strong>Cliente:</strong> ${w.client}</div>
+      <div><strong>Trabajo:</strong> ${w.title}</div>
+
+      <table class="quote-table">
+        <thead><tr><th>Detalle</th><th>Cant.</th><th>Subtotal</th></tr></thead>
+        <tbody>
+          ${w.items.map(i => `
+            <tr>
+              <td>${i.name}</td>
+              <td>${i.qty} ${i.unit}</td>
+              <td>${ars.format((Number(i.qty)||0) * (Number(i.price)||0))}</td>
+            </tr>
+          `).join('')}
+          <tr>
+            <td><strong>Mano de obra</strong></td>
+            <td>1</td>
+            <td><strong>${ars.format(labor)}</strong></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div style="display:flex;justify-content:space-between;font-size:1.15rem;font-weight:800;margin-top:.6rem;">
+        <span>TOTAL</span><span>${ars.format(total)}</span>
+      </div>
+      <div class="quote-foot">Presupuesto válido por ${state.profile.validity} días. Los precios de materiales pueden variar sin previo aviso.</div>
+    </div>
+
+    <div class="stack">
+      <button class="btn btn-wa" onclick="saveWizard('Enviado')">Enviar por WhatsApp</button>
+      <div class="row-2">
+        <button class="btn btn-outline" onclick="showToast('En la app real descarga este PDF')">Descargar PDF</button>
+        <button class="btn btn-outline" onclick="state.wizard.step=2;render()">Editar ítems</button>
+      </div>
+      <button class="btn btn-soft" onclick="saveWizard('Borrador')">Guardar como borrador</button>
+    </div>
+  `;
+}
+
+function render() {
+  renderTopbar();
+  renderNav();
+  if (state.wizard) { renderWizard(); return; }
+
+  const app = document.getElementById('app');
+
+  if (state.tab === 'trabajos') {
+    app.innerHTML = `
+      <div>
+        <h2 class="screen-title">Tus trabajos</h2>
+        <p class="screen-sub">Tocá el botón verde para armar un presupuesto en 4 pasos.</p>
+      </div>
+
+      <button class="btn btn-primary" onclick="startNewQuote()">+ Nuevo presupuesto</button>
+
+      <div class="stack">
+        ${state.works.map(w => `
+          <button class="work-card" onclick="openExistingWork(${w.id})">
+            <div class="work-top">
+              <span class="work-name">${w.title}</span>
+              <span class="chip ${w.status === 'Enviado' ? 'chip-ok' : 'chip-warn'}">${w.status}</span>
+            </div>
+            <div class="work-bottom">
+              <span>${w.client} · ${w.date}</span>
+              <span class="work-total">${ars.format(workTotal(w))}</span>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    `;
+    return;
+  }
+
+  if (state.tab === 'precios') {
+    app.innerHTML = `
+      <div>
+        <h2 class="screen-title">Mis precios</h2>
+        <p class="screen-sub">Tus precios guardados para no escribirlos cada vez.</p>
+      </div>
+      <div class="card">
+        ${state.prices.map((p, idx) => `
+          <div class="item-row">
+            <div>
+              <div class="item-title">${p.name}</div>
+              <div class="item-sub">Por ${p.unit}</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:.35rem">
+              <span>$</span>
+              <input class="mini-input price-input" type="number" value="${p.price}"
+                onchange="state.prices[${idx}].price = Number(this.value) || 0; showToast('Precio actualizado')">
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+    return;
+  }
+
+  app.innerHTML = `
+    <div>
+      <h2 class="screen-title">Mis datos del PDF</h2>
+      <p class="screen-sub">Aparecen arriba en cada presupuesto que mandás al cliente.</p>
+    </div>
+    <div class="card">
+      <label class="field">
+        Tu nombre o emprendimiento
+        <input type="text" value="${state.profile.name}" oninput="state.profile.name=this.value">
+      </label>
+      <label class="field">
+        Tu teléfono / WhatsApp
+        <input type="tel" value="${state.profile.phone}" oninput="state.profile.phone=this.value">
+      </label>
+      <label class="field">
+        Validez del presupuesto (días)
+        <input type="number" value="${state.profile.validity}" oninput="state.profile.validity=Number(this.value)||15">
+      </label>
+      <button class="btn btn-primary" style="margin-top:1rem" onclick="showToast('Datos guardados para tus próximos PDF')">Guardar</button>
+    </div>
+  `;
+}
+
+render();
+</script>
+</body>
+</html>

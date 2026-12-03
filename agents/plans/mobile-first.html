@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EmonPlan · Paquete Mobile-First</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 100%/1.6 system-ui, sans-serif;
+      color: #152721;
+      background: #f3f5ef;
+      --accent: #087c72;
+      --ink: #142b32;
+      --line: #c7d3c8;
+      --tint: #e8f1eb;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-inline-size: 56rem; margin-inline: auto; padding: clamp(1rem, 4.5vw, 2.75rem); }
+    h1, h2, h3 { line-height: 1.2; color: var(--ink); }
+    h1 { font-size: clamp(1.9rem, 5.5vw, 2.8rem); margin-block: 0 .75rem; }
+    h2 { font-size: clamp(1.3rem, 3.2vw, 1.7rem); margin-block: 0 .75rem; }
+    header { border-block-start: .4rem solid var(--accent); padding-block-start: 1.25rem; }
+    section { margin-block-start: 2rem; }
+    .box { background: white; border: 1px solid var(--line); border-radius: .75rem; padding: 1.25rem 1.4rem; }
+    .compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+    .tag { display: inline-block; font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; padding: .15rem .5rem; border-radius: .35rem; margin-bottom: .5rem; }
+    .tag-before { background: #fbeae7; color: #8c2b1f; }
+    .tag-after { background: #dff1ea; color: #12564a; }
+    .mock-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1.25rem; align-items: start; }
+    .phone {
+      max-inline-size: 18.5rem;
+      margin-inline: auto;
+      background: #f2f5f4;
+      border: 3px solid var(--ink);
+      border-radius: 1.25rem;
+      overflow: hidden;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      min-block-size: 25rem;
+    }
+    .phone-top { background: var(--ink); color: white; padding: .65rem .9rem; font-weight: 700; font-size: .95rem; display: flex; justify-content: space-between; align-items: center; }
+    .phone-body { padding: .85rem; display: grid; gap: .6rem; align-content: start; font-size: .88rem; }
+    .phone-card { background: white; border: 1px solid var(--line); border-radius: .5rem; padding: .65rem .75rem; }
+    .phone-cta { background: var(--accent); color: white; border-radius: .45rem; padding: .55rem .75rem; text-align: center; font-weight: 700; }
+    .phone-nav { background: white; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; font-size: .74rem; font-weight: 600; }
+    .phone-nav span { padding: .6rem .2rem; color: #415d5a; }
+    .phone-nav .active { color: var(--accent); border-top: 3px solid var(--accent); background: #eef7f4; }
+    ol.steps { padding-inline-start: 1.4rem; margin: 0; }
+    li + li { margin-block-start: .6rem; }
+    table { width: 100%; border-collapse: collapse; font-size: .92rem; background: white; border: 1px solid var(--line); border-radius: .6rem; overflow: hidden; }
+    th, td { padding: .65rem .75rem; border-bottom: 1px solid #dfe7e2; text-align: left; vertical-align: top; }
+    th { background: var(--tint); color: var(--ink); font-weight: 700; }
+    .table-wrap { overflow-x: auto; }
+    .note { padding: .85rem 1rem; background: var(--tint); border-inline-start: .25rem solid var(--accent); border-radius: .4rem; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Paquete 1 · EmonPlan Mobile-First</h1>
+    <p>Adaptar EmonPlan para que un electricista domiciliario sin perfil técnico pueda abrir la aplicación desde el celular en obra, moverse con el pulgar en 4 accesos claros y gestionar obras, tableros, precios y clientes sin jerga ni tablas técnicas.</p>
+  </header>
+
+  <section>
+    <h2>Antes y después</h2>
+    <div class="compare">
+      <div class="box">
+        <span class="tag tag-before">Antes</span>
+        <ul>
+          <li>En celular, el menú superior es una tira horizontal scrollable de <strong>13 botones</strong> (<code>Inicio</code>, <code>Obras</code>, <code>Clientes</code>, <code>Proyectos</code>, <code>Tableros</code>, <code>Circuitos</code>, <code>Materiales</code>, <code>Cómputo</code>, <code>Presupuestos</code>, <code>Actividades</code>, <code>Planos</code>, <code>Studio</code>, <code>Lecciones</code>).</li>
+          <li>Al entrar aparecen contadores de <em>Resumen</em> y una tarjeta de <em>Capacitación</em> ocupando pantalla.</li>
+          <li><strong>Materiales</strong> y <strong>Clientes</strong> usan tablas anchas con columnas de <code>ID</code>, formulario abierto siempre arriba y carga de precio en <strong>centavos</strong> (<code>85000</code> para <code>$ 850,00</code>).</li>
+        </ul>
+      </div>
+      <div class="box">
+        <span class="tag tag-after">Después</span>
+        <ul>
+          <li>Barra fija inferior en celular con <strong>4 botones grandes al pulgar</strong>: <strong>Obras</strong>, <strong>Tablero</strong>, <strong>Mis precios</strong> y <strong>Más</strong> (y barra lateral limpia en escritorio).</li>
+          <li>Al iniciar sesión entra directo en <strong>Obras</strong> con el botón <strong>Nueva obra</strong> arriba, sin ruido.</li>
+          <li><strong>Mis precios</strong> y <strong>Clientes</strong> usan <strong>tarjetas táctiles</strong> sin IDs, precios siempre en <strong>pesos</strong> (<code>$ 850,00</code>) y formulario que se despliega solo al tocar <strong>Agregar</strong>.</li>
+          <li>En <strong>Más</strong> queda <strong>Clientes</strong> destacado primero, <strong>Capacitación (Lecciones)</strong>, <strong>Cerrar sesión</strong> y un bloque secundario con las herramientas técnicas existentes, sin romper nada.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Maqueta en celular (390 px)</h2>
+    <div class="mock-grid">
+      <div class="phone" aria-label="Vista móvil de Obras">
+        <div class="phone-top"><span>⚡ EmonPlan</span><span>Obras</span></div>
+        <div class="phone-body">
+          <div class="phone-cta">+ Nueva obra</div>
+          <div class="phone-card"><strong>Casa de Martín</strong><br><small>Martín · Pendiente</small></div>
+          <div class="phone-card"><strong>Depto Av. Colón</strong><br><small>Laura · En ejecución</small></div>
+        </div>
+        <div class="phone-nav" aria-hidden="true">
+          <span class="active">Obras</span><span>Tablero</span><span>Mis precios</span><span>Más</span>
+        </div>
+      </div>
+
+      <div class="phone" aria-label="Vista móvil de Mis precios">
+        <div class="phone-top"><span>⚡ EmonPlan</span><span>Mis precios</span></div>
+        <div class="phone-body">
+          <div class="phone-cta">+ Agregar material</div>
+          <div class="phone-card"><strong>Cable 2,5 mm²</strong><br>$ 850,00 / m · Electricidad Centro<br><small>[Editar] [Eliminar]</small></div>
+          <div class="phone-card"><strong>Térmica 2x16 A</strong><br>$ 14.500,00 / u<br><small>[Editar] [Eliminar]</small></div>
+        </div>
+        <div class="phone-nav" aria-hidden="true">
+          <span>Obras</span><span>Tablero</span><span class="active">Mis precios</span><span>Más</span>
+        </div>
+      </div>
+
+      <div class="phone" aria-label="Vista móvil de Más">
+        <div class="phone-top"><span>⚡ EmonPlan</span><span>Más</span></div>
+        <div class="phone-body">
+          <div class="phone-card"><strong>Clientes</strong><br><small>Agenda de clientes y teléfonos</small></div>
+          <div class="phone-card"><strong>Capacitación</strong><br><small>Lecciones de electricidad domiciliaria</small></div>
+          <div class="phone-card"><strong>Herramientas técnicas</strong><br><small>Proyectos · Planos · Tableros · Circuitos · Cómputo · Presupuestos · Actividades</small></div>
+          <div class="phone-card"><strong>Cerrar sesión</strong></div>
+        </div>
+        <div class="phone-nav" aria-hidden="true">
+          <span>Obras</span><span>Tablero</span><span>Mis precios</span><span class="active">Más</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Recorrido del usuario paso a paso</h2>
+    <div class="box">
+      <ol class="steps">
+        <li><strong>Ingresar:</strong> inicia sesión y ve directamente <strong>Obras</strong> con el botón <strong>Nueva obra</strong> y sus trabajos recientes, sin pantallas intermedias ni métricas técnicas.</li>
+        <li><strong>Presupuestar una obra en el celular:</strong> toca una obra (o crea una nueva con cliente al vuelo), suma materiales, carga mano de obra en pesos, genera la versión, descarga el PDF y copia el mensaje para WhatsApp sin que la barra inferior tape controles.</li>
+        <li><strong>Armar un tablero:</strong> toca <strong>Tablero</strong> en la barra inferior y accede al gabinete DIN de Studio adaptado a entrada táctil, sin scroll horizontal de página.</li>
+        <li><strong>Actualizar precios de materiales:</strong> toca <strong>Mis precios</strong>, recorre sus materiales en tarjetas claras (precio en pesos y proveedor) y toca <strong>Agregar material</strong> o <strong>Editar</strong> para actualizar importes en pesos (por ejemplo <code>1.250,50</code>), nunca en centavos.</li>
+        <li><strong>Clientes y resto de herramientas:</strong> toca <strong>Más</strong>; arriba tiene <strong>Clientes</strong> (también en tarjetas táctiles con <strong>Agregar cliente</strong>), luego <strong>Capacitación</strong> (Lecciones), <strong>Herramientas técnicas</strong> (donde siguen disponibles Proyectos con Unifilar y Esquemas, Planos, Tableros, Circuitos, Cómputo, Presupuestos y Actividades) y <strong>Cerrar sesión</strong>.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <h2>Cómo se implementará</h2>
+    <div class="box">
+      <ul>
+        <li><strong>Solo frontend (sin cambios en backend ni SQL):</strong> toda la API actual en centavos y las rutas existentes se reutilizan intactas.</li>
+        <li><strong>Navegación responsive (`main.tsx` + `style.css`):</strong> barra inferior fija en pantallas de hasta <code>700px</code> con 4 botones táctiles (altura mínima 48px, <code>aria-current="page"</code>, espacio inferior reservado en <code>main</code> para evitar solapamientos) y barra lateral limpia en escritorio con los mismos 4 accesos + botón <em>Cerrar sesión</em>.</li>
+        <li><strong>Nuevas vistas táctiles de <em>Mis precios</em> y <em>Clientes</em>:</strong> listas en tarjetas sin IDs visibles, formulario colapsable con botón <strong>Agregar</strong>, manejo de foco accesible al abrir/cerrar/guardar, y conversión transparente pesos ↔ centavos con <code>pesoCents</code> y <code>pesos</code> de <code>money.ts</code>.</li>
+        <li><strong>Pantalla <em>Más</em>:</strong> organiza <em>Clientes</em>, <em>Capacitación</em>, el bloque <em>Herramientas técnicas</em> (conservando acceso completo a <em>Proyectos</em>, <em>Unifilar</em>, <em>Esquemas</em>, <em>Planos</em>, <em>Tableros</em>, <em>Circuitos</em>, <em>Cómputo</em>, <em>Presupuestos</em> y <em>Actividades</em>) y <em>Cerrar sesión</em>.</li>
+        <li><strong>Compatibilidad y pruebas:</strong> se escriben primero las pruebas de regresión del nuevo flujo mobile-first y se actualizan los selectores de navegación en pruebas existentes donde el acceso pasa por <em>Obras</em>, <em>Tablero</em>, <em>Mis precios</em> o <em>Más</em>.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>Límites acordados (fuera de este paquete)</h2>
+    <div class="note">
+      No se toca la API Go ni PostgreSQL. La vinculación de <strong>Tablero (Studio) dentro de cada Obra</strong> con paso de piezas al presupuesto y la <strong>mejora del PDF + compartir móvil</strong> quedan para el <strong>Paquete 2</strong>. Tampoco incluye multiusuario ni despliegue remoto.
+    </div>
+  </section>
+
+  <section>
+    <h2>Matriz de aceptación y verificaciones</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Escenario y datos de prueba</th>
+            <th>Resultado observable</th>
+            <th>Verificación</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>MF-01</strong></td>
+            <td>Login válido en móvil (390×844) con base vacía o con obras.</td>
+            <td>Abre directo en <strong>Obras</strong> con <strong>Nueva obra</strong> visible. La barra inferior fija muestra 4 botones (<strong>Obras</strong>, <strong>Tablero</strong>, <strong>Mis precios</strong>, <strong>Más</strong>) de al menos 44px, marca el activo con <code>aria-current="page"</code> y no hay desborde horizontal (<code>scrollWidth &lt;= 390</code>).</td>
+            <td>Vitest + Playwright 390×844</td>
+          </tr>
+          <tr>
+            <td><strong>MF-02</strong></td>
+            <td>Vista de escritorio (1280×720) tras login.</td>
+            <td>Muestra barra lateral limpia con los 4 accesos principales (sin la tira vieja de 13 botones) y botón <em>Cerrar sesión</em>.</td>
+            <td>Playwright 1280×720</td>
+          </tr>
+          <tr>
+            <td><strong>MF-03</strong></td>
+            <td><strong>Mis precios</strong>: ver material de <code>12500</code> centavos; crear «Térmica 2x16» (<code>u</code>, precio <code>1.250,50</code>, proveedor «Casa Luz»); intentar precio inválido <code>100,255</code>; editar y eliminar.</td>
+            <td>Las tarjetas muestran <code>$ 125,00</code> sin IDs ni texto «centavos». El formulario solo aparece al tocar <strong>Agregar material</strong> o <strong>Editar</strong>; envía <code>price_cents: 125050</code>; ante <code>100,255</code> muestra error claro y conserva lo escrito.</td>
+            <td>Vitest + Playwright Docker</td>
+          </tr>
+          <tr>
+            <td><strong>MF-04</strong></td>
+            <td><strong>Más → Clientes</strong>: listar, abrir <strong>Agregar cliente</strong>, crear «Laura», editar teléfono y eliminar.</td>
+            <td>Tarjetas táctiles sin IDs; formulario colapsable; persiste en PostgreSQL y mantiene la navegación accesible sin solapamiento de la barra inferior.</td>
+            <td>Vitest + Playwright Docker</td>
+          </tr>
+          <tr>
+            <td><strong>MF-05</strong></td>
+            <td><strong>Tablero</strong> desde barra inferior en móvil táctil (390×844, <code>hasTouch: true</code>).</td>
+            <td>Abre el gabinete DIN de Studio, permite montar, conectar, deshacer/rehacer y consultar materiales sin desborde horizontal ni botones tapados por la barra inferior.</td>
+            <td>Playwright táctil 390×844</td>
+          </tr>
+          <tr>
+            <td><strong>MF-06</strong></td>
+            <td>Flujo completo de obra y presupuesto en 390×844 (Casa de Martín + material con proveedor + 2 versiones + PDF + WhatsApp).</td>
+            <td>Funciona de punta a punta sin regresiones, sin scroll horizontal y con todos los controles accesibles sobre la barra inferior.</td>
+            <td>Vitest + Playwright Docker</td>
+          </tr>
+          <tr>
+            <td><strong>MF-07</strong></td>
+            <td>Regresión de vistas secundarias desde <strong>Más</strong> y cierre de sesión.</td>
+            <td>Desde <strong>Más</strong> se accede y verifica <em>Capacitación</em> (38 lecciones), <em>Planos</em>, <em>Proyectos</em> (<em>Unifilar</em> y <em>Esquemas</em>), <em>Tableros</em>, <em>Circuitos</em>, <em>Cómputo</em>, <em>Presupuestos</em>, <em>Actividades</em> y <em>Cerrar sesión</em>. Backend, frontend, build y E2E Docker en verde.</td>
+            <td>Go test + Vitest + Build + Docker E2E</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+</body>
+</html>

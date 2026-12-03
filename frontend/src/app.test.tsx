@@ -7,7 +7,12 @@ import {App,buildDiagram,UNIFILAR_ROW} from './main';
 afterEach(()=>{cleanup();vi.unstubAllGlobals()});
 // ReactFlow mide los nodos con ResizeObserver; jsdom no lo implementa.
 if(!('ResizeObserver' in globalThis)){class ResizeObserverStub{observe(){}unobserve(){}disconnect(){}}(globalThis as unknown as {ResizeObserver:unknown}).ResizeObserver=ResizeObserverStub;}
-describe('acceso',()=>{it('envía credenciales y abre el resumen',async()=>{const fetcher=vi.fn().mockResolvedValueOnce({ok:false,status:401,text:async()=>''}).mockResolvedValueOnce({ok:true,status:204}).mockImplementation(async()=>({ok:true,status:200,json:async()=>[]}));vi.stubGlobal('fetch',fetcher);render(<App/>);await userEvent.type(screen.getByLabelText('Usuario'),'test@example.com');await userEvent.type(screen.getByLabelText('Contraseña'),'clave-segura');await userEvent.click(screen.getByRole('button',{name:'Ingresar'}));await waitFor(()=>expect(screen.getByText('Resumen')).toBeTruthy());expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({email:'test@example.com',password:'clave-segura'});});});
+async function openFromMore(target: string | RegExp) {
+ await userEvent.click(await screen.findByRole('button',{name:'Mis datos'}));
+ await userEvent.click(await screen.findByRole('button',{name:'Modo avanzado'}));
+ await userEvent.click(await screen.findByRole('button',{name:target}));
+}
+describe('acceso',()=>{it('envía credenciales y abre Trabajos',async()=>{const fetcher=vi.fn().mockResolvedValueOnce({ok:false,status:401,text:async()=>''}).mockResolvedValueOnce({ok:true,status:204}).mockImplementation(async()=>({ok:true,status:200,json:async()=>[]}));vi.stubGlobal('fetch',fetcher);render(<App/>);await userEvent.type(screen.getByLabelText('Usuario'),'test@example.com');await userEvent.type(screen.getByLabelText('Contraseña'),'clave-segura');await userEvent.click(screen.getByRole('button',{name:'Ingresar'}));await waitFor(()=>expect(screen.getByRole('heading',{name:'Tus trabajos',level:2})).toBeTruthy());expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({email:'test@example.com',password:'clave-segura'});});});
 
 describe('planos',()=>{it('carga un archivo para el proyecto y muestra el plano guardado',async()=>{
  let saved=false;
@@ -20,7 +25,7 @@ describe('planos',()=>{it('carga un archivo para el proyecto y muestra el plano 
   return {ok:true,status:200,json:async()=>[]};
  });
  vi.stubGlobal('fetch',fetcher);vi.stubGlobal('URL',{createObjectURL:vi.fn(()=> 'blob:plano'),revokeObjectURL:vi.fn()});render(<App/>);
- await userEvent.click(await screen.findByRole('button',{name:'Planos'}));
+ await openFromMore('Planos');
  await userEvent.selectOptions(screen.getByLabelText('Proyecto'),'7');
  await screen.findByText('Este proyecto todavía no tiene plano.');
  const file=new File(['png'],'plano.png',{type:'image/png'});
@@ -38,7 +43,7 @@ it('conserva el plano y muestra el error si falla el reemplazo',async()=>{
   return {ok:true,status:200,json:async()=>[]};
  });
  vi.stubGlobal('fetch',fetcher);vi.stubGlobal('URL',{createObjectURL:vi.fn(()=> 'blob:original'),revokeObjectURL:vi.fn()});render(<App/>);
- await userEvent.click(await screen.findByRole('button',{name:'Planos'}));
+ await openFromMore('Planos');
  await userEvent.selectOptions(screen.getByLabelText('Proyecto'),'7');
  await screen.findByAltText('Plano cargado del proyecto');
  const input=screen.getByLabelText('Imagen del plano (obligatorio)');
@@ -58,7 +63,7 @@ it('descarta el archivo y respuestas pendientes al cambiar de proyecto',async()=
   return {ok:true,status:200,json:async()=>[]};
  });
  vi.stubGlobal('fetch',fetcher);vi.stubGlobal('URL',{createObjectURL:vi.fn(()=> 'blob:obra'),revokeObjectURL:vi.fn()});render(<App/>);
- await userEvent.click(await screen.findByRole('button',{name:'Planos'}));
+ await openFromMore('Planos');
  await userEvent.selectOptions(screen.getByLabelText('Proyecto'),'7');
  await userEvent.upload(screen.getByLabelText('Imagen del plano (obligatorio)'),new File(['png'],'plano.png',{type:'image/png'}));
  await userEvent.selectOptions(screen.getByLabelText('Proyecto'),'8');
@@ -84,8 +89,10 @@ describe('unifilar por obra',()=>{
  const lista=()=>screen.getByRole('list',{name:'Contenido del unifilar'});
 
  async function abrir(screen_:typeof screen,nombre:string){
-  await userEvent.click(await screen_.findByRole('button',{name:'Proyectos'}));
-  const row=screen_.getByRole('row',{name:new RegExp(nombre)});
+  if(!screen_.queryByRole('heading',{name:'Proyectos',level:2})){
+   await openFromMore('Proyectos');
+  }
+  const row=await screen_.findByRole('row',{name:new RegExp(nombre)});
   await userEvent.click(within(row).getByRole('button',{name:/Ver unifilar/}));
  }
 
@@ -94,7 +101,7 @@ describe('unifilar por obra',()=>{
   vi.stubGlobal('fetch',proyectosFetcher({'/api/projects':async()=>({ok:true,status:200,json:async()=>obras}),
    '/api/projects/7/unifilar':async()=>({ok:true,status:200,json:async()=>tallerSur})}));
   render(<App/>);
-  await userEvent.click(await screen.findByRole('button',{name:'Proyectos'}));
+  await openFromMore('Proyectos');
   await screen.findByRole('row',{name:/Taller Sur/});
   expect(screen.queryByRole('button',{name:'Unifilar'})).toBeNull();
   await abrir(screen,'Taller Sur');
@@ -218,7 +225,7 @@ describe('unifilar por obra',()=>{
 it('abre el editor de la obra y permite probar una conmutación',async()=>{
  vi.stubGlobal('fetch',vi.fn(async(path:string)=>({ok:true,json:async()=>path==='/api/projects'?[{id:7,name:'Casa'}]:[]})));
  render(<App/>);
- await userEvent.click(await screen.findByRole('button',{name:'Proyectos'}));
+ await openFromMore('Proyectos');
  await userEvent.click(await screen.findByRole('button',{name:'Esquemas de Casa'}));
  await userEvent.click(screen.getByRole('button',{name:'Ejemplo de dos puntos'}));
  expect(screen.getByText(/Lámpara 1 · Encendida/)).toBeTruthy();
@@ -234,7 +241,7 @@ it('carga pesos y muestra la obra, versión y total emitidos', async () => {
  });
  vi.stubGlobal('fetch',fetcher);
  render(<App/>);
- await userEvent.click(await screen.findByRole('button',{name:'Presupuestos'}));
+ await openFromMore('Presupuestos');
  const input = screen.getByLabelText('Mano de obra (pesos)');
  await userEvent.selectOptions(screen.getByLabelText('Obra del presupuesto'),'7');
  await userEvent.type(input,'15000,259');
@@ -259,12 +266,14 @@ it('conserva las seis lecciones originales y reinicia el ejemplo al salir',async
  vi.stubGlobal('fetch',fetcher);
  const user=userEvent.setup();
  render(<App/>);
- const button=(name:string)=>screen.getByRole('button',{name});
- expect(screen.queryByRole('button',{name:'Lecciones'})).toBeNull();
+ const button=(name:string | RegExp)=>screen.getByRole('button',{name});
+ expect(screen.queryByRole('button',{name:/^Capacitación/})).toBeNull();
  await user.type(screen.getByLabelText('Usuario'),'test@example.com');
  await user.type(screen.getByLabelText('Contraseña'),'clave-segura');
  await user.click(button('Ingresar'));
- await user.click(await screen.findByRole('button',{name:'Lecciones'}));
+ await user.click(await screen.findByRole('button',{name:'Mis datos'}));
+ await user.click(await screen.findByRole('button',{name:'Modo avanzado'}));
+ await user.click(await screen.findByRole('button',{name:/^Capacitación/}));
  const titles=['Fase, neutro y tierra','Tensión y corriente','Protecciones','Iluminación','Tomacorrientes','Disparo del diferencial'];
  for(const title of titles){
   await user.click(button(title));
@@ -301,6 +310,8 @@ it('conserva las seis lecciones originales y reinicia el ejemplo al salir',async
  expect(screen.getByRole('img',{name:'Disparo del diferencial'}).innerHTML).not.toBe(normal);
  await user.click(button('Normal'));
  expect(screen.getByRole('img',{name:'Disparo del diferencial'}).innerHTML).toBe(normal);
- await user.click(button('Clientes'));
+ await user.click(button('Mis datos'));
+ await user.click(button('Modo avanzado'));
+ await user.click(button(/^Clientes/));
  expect(screen.getByRole('heading',{name:'Clientes',level:2})).toBeTruthy();
 });

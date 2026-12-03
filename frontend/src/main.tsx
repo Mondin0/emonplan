@@ -1,31 +1,54 @@
 import {Lessons} from './Lessons';
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ReactFlow,Background,Controls,Handle,Position,getBezierPath} from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import './style.css';
 import {SchemeEditor} from './SchemeEditor';
 import {Studio} from './Studio';
-import {NewWork, WorkList, workStatus, type Client, type Work} from './Works';
-import {WorkBudget} from './WorkBudget';
+import {type Client, type Work} from './Works';
+import {JobsList, QuoteWizard, type InstallerProfile, type Quote} from './QuoteWizard';
+import {AdvancedView, ClientsView, MaterialsView, ProfileView} from './DirectoryViews';
 import {pesoCents, pesos} from './money';
 type Row=Record<string,any>;
-const sections:Record<string,{path:string;fields:[string,string,string?][]}>={Clientes:{path:'clients',fields:[['name','Nombre'],['email','Correo','email'],['phone','Teléfono'],['address','Dirección']]},Proyectos:{path:'projects',fields:[['name','Nombre'],['client_id','ID de cliente','number'],['address','Dirección'],['description','Descripción'],['installation_type','Tipo de instalación'],['supply_type','Alimentación'],['status','Estado']]},Tableros:{path:'boards',fields:[['project_id','ID de proyecto','number'],['name','Nombre']]},Circuitos:{path:'circuits',fields:[['board_id','ID de tablero','number'],['identifier','Identificador'],['description','Descripción'],['circuit_type','Tipo'],['power_w','Potencia (W)','number'],['voltage_v','Tensión (V)','number'],['protection','Protección'],['conductor_mm2','Sección (mm²)','number'],['length_m','Longitud (m)','number']]},Materiales:{path:'materials',fields:[['name','Nombre'],['category','Categoría'],['unit','Unidad'],['price_cents','Precio (centavos)','number'],['supplier','Proveedor']]},'Cómputo':{path:'project-materials',fields:[['project_id','ID de proyecto','number'],['material_id','ID de material','number'],['quantity','Cantidad','number']]},Presupuestos:{path:'quotations',fields:[['project_id','Obra del presupuesto','number'],['labor_cents','Mano de obra (pesos)']]},Actividades:{path:'activities',fields:[['project_id','ID de proyecto','number'],['description','Descripción'],['observation','Observaciones'],['occurred_on','Fecha','date']]}};
+const primaryNav = ['Trabajos', 'Mis precios', 'Mis datos'] as const;
+const sections:Record<string,{path:string;fields:[string,string,string?][]}>={Proyectos:{path:'projects',fields:[['name','Nombre'],['client_id','ID de cliente','number'],['address','Dirección'],['description','Descripción'],['installation_type','Tipo de instalación'],['supply_type','Alimentación'],['status','Estado']]},Tableros:{path:'boards',fields:[['project_id','ID de proyecto','number'],['name','Nombre']]},Circuitos:{path:'circuits',fields:[['board_id','ID de tablero','number'],['identifier','Identificador'],['description','Descripción'],['circuit_type','Tipo'],['power_w','Potencia (W)','number'],['voltage_v','Tensión (V)','number'],['protection','Protección'],['conductor_mm2','Sección (mm²)','number'],['length_m','Longitud (m)','number']]},'Cómputo':{path:'project-materials',fields:[['project_id','ID de proyecto','number'],['material_id','ID de material','number'],['quantity','Cantidad','number']]},Presupuestos:{path:'quotations',fields:[['project_id','Obra del presupuesto','number'],['labor_cents','Mano de obra (pesos)']]},Actividades:{path:'activities',fields:[['project_id','ID de proyecto','number'],['description','Descripción'],['observation','Observaciones'],['occurred_on','Fecha','date']]}};
 const quotationColumns = [['project_name','Obra'], ['version','Versión'], ['total_cents','Total']];
+const pageAliases: Record<string, string> = {Inicio: 'Trabajos', Obras: 'Trabajos', Studio: 'Studio avanzado', Tablero: 'Studio avanzado', Materiales: 'Mis precios', Lecciones: 'Capacitación', 'Más': 'Modo avanzado'};
+const defaultProfile: InstallerProfile = {business_name: '', phone: '', validity_days: 15};
+
+function activePrimary(page: string) {
+  if (page === 'Trabajos' || page === 'Nuevo presupuesto' || page === 'Trabajo') return 'Trabajos';
+  if (page === 'Mis precios') return 'Mis precios';
+  return 'Mis datos';
+}
+
+function NavIcon({item}: {item: typeof primaryNav[number]}) {
+  if (item === 'Trabajos') {
+    return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v12H3z"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>;
+  }
+  if (item === 'Mis precios') {
+    return <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>;
+  }
+  return <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 14.5-4 16 0"/></svg>;
+}
 
 async function api(path:string,options:RequestInit={}){const r=await fetch('/api/'+path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...options.headers}});if(!r.ok){let message=await r.text();throw new Error(message||`Error ${r.status}`)}if(r.status===204)return null;return r.json()}
-export function App(){const [user,setUser]=useState(false),[page,setPage]=useState('Inicio'),[rows,setRows]=useState<Row[]>([]),[form,setForm]=useState<Row>({}),[edit,setEdit]=useState<number|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[references,setReferences]=useState<Record<string,Row[]>>({}),[unifilarId,setUnifilarId]=useState<number|null>(null);const [schemeProject,setSchemeProject]=useState<Row|null>(null);const section=sections[page];
+export function App(){const [user,setUser]=useState(false),[page,setPage]=useState('Trabajos'),[rows,setRows]=useState<Row[]>([]),[form,setForm]=useState<Row>({}),[edit,setEdit]=useState<number|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[references,setReferences]=useState<Record<string,Row[]>>({}),[unifilarId,setUnifilarId]=useState<number|null>(null);const [schemeProject,setSchemeProject]=useState<Row|null>(null);const section=sections[page];
 const [currentWork,setCurrentWork]=useState<Work>();
 const [workClient,setWorkClient]=useState<Client>();
+const [profile,setProfile]=useState<InstallerProfile>(defaultProfile);
 const [referenceIssue,setReferenceIssue]=useState(false);
 const [referenceAttempt,setReferenceAttempt]=useState(0);
 const workHeading=useRef<HTMLHeadingElement>(null);
 const columns = page === 'Presupuestos' ? quotationColumns : section?.fields;
-const focusedWorkPage = page === 'Obras' || page === 'Nueva obra' || page === 'Obra';
-const focusPageHeading = focusedWorkPage || ['Studio', 'Lecciones', 'Clientes', 'Materiales'].includes(page);
-const usesReferences = page !== 'Lecciones' && page !== 'Studio';
+const currentPrimary = activePrimary(page);
+const focusedWorkPage = page === 'Trabajos' || page === 'Nuevo presupuesto' || page === 'Trabajo';
+const focusPageHeading = focusedWorkPage || ['Studio avanzado', 'Mis precios', 'Mis datos', 'Modo avanzado', 'Clientes', 'Capacitación'].includes(page);
+const usesReferences = !['Capacitación', 'Studio avanzado', 'Mis datos', 'Modo avanzado', 'Mis precios', 'Clientes', 'Unifilar', 'Esquemas'].includes(page);
 const clients = references.clients as Client[] | undefined;
 const works = references.projects as Work[] | undefined;
+const quotes = references.quotations as Quote[] | undefined;
 const currentClient = clients?.find(client => client.id === currentWork?.client_id) ?? workClient;
 
 useEffect(() => {
@@ -33,7 +56,7 @@ useEffect(() => {
 }, [page, focusPageHeading, user]);
 
 function navigate(destination:string) {
-  setPage(destination);
+  setPage(pageAliases[destination] ?? destination);
   setForm({});
   setEdit(null);
   setError('');
@@ -42,7 +65,7 @@ function navigate(destination:string) {
 function openWork(work: Work, client?: Client) {
   setCurrentWork(work);
   setWorkClient(client);
-  navigate('Obra');
+  navigate('Trabajo');
 }
 
 function rememberCreatedWork(work: Work, client: Client) {
@@ -51,7 +74,16 @@ function rememberCreatedWork(work: Work, client: Client) {
     projects: [...(previous.projects ?? []).filter(item => item.id !== work.id), work],
     clients: [...(previous.clients ?? []).filter(item => item.id !== client.id), client],
   }));
-  openWork(work, client);
+  setCurrentWork(work);
+  setWorkClient(client);
+}
+
+function rememberUpdatedWork(work: Work) {
+  setReferences(previous => ({
+    ...previous,
+    projects: [...(previous.projects ?? []).filter(item => item.id !== work.id), work],
+  }));
+  setCurrentWork(work);
 }
 
 async function logout() {
@@ -62,21 +94,29 @@ async function logout() {
     setRows([]);
     setCurrentWork(undefined);
     setWorkClient(undefined);
+    setProfile(defaultProfile);
     setUnifilarId(null);
     setSchemeProject(null);
-    navigate('Inicio');
+    navigate('Trabajos');
   } catch {
     setError('No pudimos cerrar sesión. Volvé a intentar.');
   }
 }
 useEffect(()=>{api('me').then(()=>setUser(true)).catch(()=>setUser(false))},[]);
+useEffect(()=>{
+  if(!user) return;
+  api('profile').then(data=>{
+    if(data && typeof data === 'object' && 'validity_days' in data) setProfile(data as InstallerProfile);
+  }).catch(()=>{});
+},[user]);
 async function load(){if(!section)return;setLoading(true);try{const data=await api(section.path);setRows(Array.isArray(data)?data:[]);setError('')}catch(e){setError(String(e))}finally{setLoading(false)}}
 useEffect(()=>{if(user&&section)load()},[user,page]);
 useEffect(() => {
   if (!user || !usesReferences) return;
   const controller = new AbortController();
   setReferenceIssue(false);
-  for (const path of ['clients', 'projects', 'boards', 'materials']) {
+  const paths = page === 'Trabajos' ? ['clients', 'projects', 'quotations'] : ['clients', 'projects', 'boards', 'materials'];
+  for (const path of paths) {
     api(path, {signal: controller.signal})
       .then(data => { if (!controller.signal.aborted) setReferences(previous => ({...previous, [path]: data})); })
       .catch(() => { if (!controller.signal.aborted) setReferenceIssue(true); });
@@ -86,34 +126,17 @@ useEffect(() => {
 async function login(e:React.FormEvent<HTMLFormElement>){e.preventDefault();const data=new FormData(e.currentTarget);try{await api('login',{method:'POST',body:JSON.stringify(Object.fromEntries(data))});setUser(true);setError('')}catch(e){setError(String(e))}}
 async function save(e:React.FormEvent){e.preventDefault();try{const body=Object.fromEntries(section.fields.map(([key,,type])=>[key,type==='number'?Number(form[key]):form[key]??(key==='status'?'pendiente':'')]));if(page==='Presupuestos') body.labor_cents=pesoCents(form.labor_cents);await api(section.path+(edit!==null?'/'+edit:''),{method:edit!==null?'PUT':'POST',body:JSON.stringify(body)});setForm({});setEdit(null);await load()}catch(e){setError(String(e))}}
 async function remove(id:number){if(!window.confirm('¿Eliminar este registro?'))return;try{await api(section.path+'/'+id,{method:'DELETE'});await load()}catch(e){setError(String(e))}}
-if(!user)return <main className="login"><h1>EmonPlan</h1><p>Gestión de instalaciones eléctricas</p><form onSubmit={login}><label>Usuario<input name="email" type="email" autoComplete="username" spellCheck={false} required/></label><label>Contraseña<input name="password" type="password" autoComplete="current-password" required/></label><button>Ingresar</button></form>{error&&<p role="alert">{error}</p>}</main>;
-return <div className="layout"><aside><h1>⚡ EmonPlan</h1><nav aria-label="Principal"><button className={page==='Inicio'?'active':''} aria-current={page==='Inicio'?'page':undefined} onClick={()=>navigate('Inicio')}>Inicio</button>
-<button className={focusedWorkPage?'active':''} aria-current={page==='Obras'?'page':undefined} onClick={()=>navigate('Obras')}>Obras</button>
-{Object.keys(sections).map(x=><button key={x} className={page===x?'active':''} onClick={()=>navigate(x)}>{x}</button>)}<button className={page==='Planos'?'active':''} onClick={()=>setPage('Planos')}>Planos</button>
-<button className={page==='Studio'?'active':''} aria-current={page==='Studio'?'page':undefined} onClick={()=>navigate('Studio')}>Studio</button><button className={page==='Lecciones'?'active':''} aria-current={page==='Lecciones'?'page':undefined} onClick={()=>navigate('Lecciones')}>Lecciones</button></nav><button onClick={logout}>Cerrar sesión</button></aside><main><header>
-<p>{page==='Lecciones'?'EMONPLAN / APRENDIZAJE':'EM ONPLAN / ESPACIO DE TRABAJO'}</p>
-<h2 ref={workHeading} tabIndex={focusPageHeading?-1:undefined}>{page==='Obra'?currentWork?.name:page}</h2>
-{page==='Obra'&&currentWork&&<dl className="work-meta">
-  <div><dt>Cliente</dt><dd>{currentClient?.name ?? '—'}</dd></div>
-  <div><dt>Estado</dt><dd>{workStatus(currentWork.status)}</dd></div>
-</dl>}
+if(!user)return <main className="login"><h1>⚡ EmonPlan</h1><p>Presupuestos y tableros para electricistas</p><form onSubmit={login}><label>Usuario<input name="email" type="email" autoComplete="username" spellCheck={false} required/></label><label>Contraseña<input name="password" type="password" autoComplete="current-password" required/></label><button className="btn-cta">Ingresar</button></form>{error&&<p role="alert" className="error">{error}</p>}</main>;
+return <div className="layout"><aside><h1>⚡ EmonPlan</h1><nav aria-label="Principal">{primaryNav.map(item=><button key={item} className={currentPrimary===item?'active':''} aria-current={currentPrimary===item?'page':undefined} onClick={()=>navigate(item)}><NavIcon item={item}/><span>{item}</span></button>)}</nav><button className="desktop-logout" onClick={logout}>Cerrar sesión</button></aside><main><header>
+<p>{page==='Capacitación'?'EMONPLAN / CAPACITACIÓN':'EMONPLAN'}</p>
+<h2 ref={workHeading} tabIndex={focusPageHeading?-1:undefined}>{page==='Trabajo'?currentWork?.name:page==='Trabajos'?'Tus trabajos':page}</h2>
 </header>
 {referenceIssue&&usesReferences&&<div className="work-actions">
   <p role="alert">No pudimos cargar todos los datos.</p>
   <button onClick={()=>setReferenceAttempt(attempt=>attempt+1)}>Volver a cargar</button>
 </div>}
-{error&&page!=='Lecciones'&&<p role="alert" className="error">{error}</p>}{section?<><section className="card"><h3>{edit===null?'Nuevo registro':'Editar registro'}</h3><form className="fields" onSubmit={save}>{section.fields.map(([key,label,type])=><label key={key}>{label}{key==='status'?<select name={key} value={form[key]??'pendiente'} onChange={e=>setForm({...form,[key]:e.target.value})}><option value="pendiente">Pendiente</option><option value="en ejecución">En ejecución</option><option value="finalizada">Finalizada</option></select>:key.endsWith('_id')?<select name={key} value={form[key]??''} required onChange={e=>setForm({...form,[key]:e.target.value})}><option value="">Seleccionar</option>{(references[({client_id:'clients',project_id:'projects',board_id:'boards',material_id:'materials'} as Record<string,string>)[key]]||[]).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select>:<input name={key} inputMode={key==='labor_cents'?'decimal':undefined} placeholder={key==='labor_cents'?'Ej. 15.000,25':undefined} type={type||'text'} step={type==='number'?'any':undefined} value={form[key]??''} onChange={e=>setForm({...form,[key]:e.target.value})} required={key==='name'||key.endsWith('_id')}/>}</label>)}<div><button type="submit">{edit===null?'Guardar':'Actualizar'}</button>{edit!==null&&<button type="button" onClick={()=>{setEdit(null);setForm({})}}>Cancelar</button>}</div></form></section><section className="card"><h3>Registros</h3>{loading?<p>Cargando…</p>:rows.length===0?<p>No hay registros todavía.</p>:<div className="table"><table><thead><tr>{page!=='Presupuestos'&&<th>ID</th>}{columns.map(([key,label])=><th key={key}>{label}</th>)}<th>Acciones</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}>{page!=='Presupuestos'&&<td>{row.id}</td>}{columns.map(([key])=><td key={key}>{key==='total_cents'?pesos.format(row[key]/100):String(row[key]??'')}</td>)}<td>{page==='Proyectos'&&<button aria-label={'Abrir obra '+row.name} onClick={()=>openWork(row as Work)}>Abrir obra</button>}{page==='Proyectos'&&<button aria-label={'Esquemas de '+row.name} onClick={()=>{setSchemeProject(row);setPage('Esquemas')}}>Esquemas</button>}{page==='Proyectos'&&<button aria-label={'Ver unifilar de '+row.name} onClick={()=>{setUnifilarId(row.id);setPage('Unifilar')}}>Ver unifilar</button>}{page!=='Presupuestos'&&<><button onClick={()=>{setForm(row);setEdit(row.id)}}>Editar</button><button onClick={()=>remove(row.id)}>Eliminar</button></>}{page==='Presupuestos'&&<a href={'/api/quotations/'+row.id+'/pdf'} target="_blank">PDF</a>}</td></tr>)}</tbody></table></div>}</section></>:page==='Studio'?<Studio/>:page==='Lecciones'?<Lessons onNavigate={navigate}/>:page==='Inicio'||page==='Obras'?<>
-  <WorkList works={works} clients={clients} recent={page==='Inicio'} unavailable={referenceIssue} onCreate={()=>navigate('Nueva obra')} onOpen={openWork}/>
-  {page==='Inicio'&&<>
-    <section className="card">
-      <h3>Capacitación en electricidad domiciliaria</h3>
-      <p>Practicá conexiones, reconocé herramientas y repasá cómo relevar y diagnosticar una instalación.</p>
-      <button onClick={()=>navigate('Lecciones')}>Abrir capacitación</button>
-    </section>
-    <Dashboard references={references}/>
-  </>}
-</>:page==='Nueva obra'?<NewWork api={api} clients={clients} onCreate={rememberCreatedWork} onCancel={()=>navigate('Obras')}/>
-:page==='Obra'&&currentWork?<WorkBudget key={currentWork.id} api={api} work={currentWork} client={currentClient}/>
+{error&&page!=='Capacitación'&&<p role="alert" className="error">{error}</p>}{section?<><section className="card"><h3>{edit===null?'Nuevo registro':'Editar registro'}</h3><form className="fields" onSubmit={save}>{section.fields.map(([key,label,type])=><label key={key}>{label}{key==='status'?<select name={key} value={form[key]??'pendiente'} onChange={e=>setForm({...form,[key]:e.target.value})}><option value="pendiente">Pendiente</option><option value="en ejecución">En ejecución</option><option value="finalizada">Finalizada</option></select>:key.endsWith('_id')?<select name={key} value={form[key]??''} required onChange={e=>setForm({...form,[key]:e.target.value})}><option value="">Seleccionar</option>{(references[({client_id:'clients',project_id:'projects',board_id:'boards',material_id:'materials'} as Record<string,string>)[key]]||[]).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select>:<input name={key} inputMode={key==='labor_cents'?'decimal':undefined} placeholder={key==='labor_cents'?'Ej. 15.000,25':undefined} type={type||'text'} step={type==='number'?'any':undefined} value={form[key]??''} onChange={e=>setForm({...form,[key]:e.target.value})} required={key==='name'||key.endsWith('_id')}/>}</label>)}<div><button type="submit">{edit===null?'Guardar':'Actualizar'}</button>{edit!==null&&<button type="button" onClick={()=>{setEdit(null);setForm({})}}>Cancelar</button>}</div></form></section><section className="card"><h3>Registros</h3>{loading?<p>Cargando…</p>:rows.length===0?<p>No hay registros todavía.</p>:<div className="table"><table><thead><tr>{page!=='Presupuestos'&&<th>ID</th>}{columns.map(([key,label])=><th key={key}>{label}</th>)}<th>Acciones</th></tr></thead><tbody>{rows.map(row=><tr key={row.id}>{page!=='Presupuestos'&&<td>{row.id}</td>}{columns.map(([key])=><td key={key}>{key==='total_cents'?pesos.format(row[key]/100):String(row[key]??'')}</td>)}<td>{page==='Proyectos'&&<button aria-label={'Abrir obra '+row.name} onClick={()=>openWork(row as Work)}>Abrir obra</button>}{page==='Proyectos'&&<button aria-label={'Esquemas de '+row.name} onClick={()=>{setSchemeProject(row);setPage('Esquemas')}}>Esquemas</button>}{page==='Proyectos'&&<button aria-label={'Ver unifilar de '+row.name} onClick={()=>{setUnifilarId(row.id);setPage('Unifilar')}}>Ver unifilar</button>}{page!=='Presupuestos'&&<><button onClick={()=>{setForm(row);setEdit(row.id)}}>Editar</button><button onClick={()=>remove(row.id)}>Eliminar</button></>}{page==='Presupuestos'&&<a href={'/api/quotations/'+row.id+'/pdf'} target="_blank">PDF</a>}</td></tr>)}</tbody></table></div>}</section></>:page==='Studio avanzado'?<Studio/>:page==='Mis precios'?<MaterialsView api={api}/>:page==='Clientes'?<ClientsView api={api} onBack={()=>navigate('Modo avanzado')}/>:page==='Mis datos'?<ProfileView api={api} initialProfile={profile} onSaved={setProfile} onOpenAdvanced={()=>navigate('Modo avanzado')} onLogout={logout}/>:page==='Modo avanzado'?<AdvancedView onNavigate={navigate} onBack={()=>navigate('Mis datos')}/>:page==='Capacitación'?<Lessons onNavigate={navigate}/>:page==='Trabajos'?<JobsList works={works} clients={clients} quotes={quotes} unavailable={referenceIssue} onNew={()=>{setCurrentWork(undefined);setWorkClient(undefined);navigate('Nuevo presupuesto')}} onOpen={openWork}/>:page==='Nuevo presupuesto'?<QuoteWizard key="new-quote" api={api} clients={clients} profile={profile} onWorkCreated={rememberCreatedWork} onWorkUpdated={rememberUpdatedWork} onBackToJobs={()=>navigate('Trabajos')}/>
+:page==='Trabajo'&&currentWork?<QuoteWizard key={currentWork.id} api={api} clients={clients} profile={profile} initialWork={currentWork} initialClient={currentClient} onWorkCreated={rememberCreatedWork} onWorkUpdated={rememberUpdatedWork} onBackToJobs={()=>navigate('Trabajos')}/>
 :page==='Planos'?<PlanImage projects={references.projects||[]}/>:page==='Esquemas'&&schemeProject?<SchemeEditor project={schemeProject.id} title={schemeProject.name} api={api} back={()=>setPage('Proyectos')}/>:<Unifilar project={unifilarId??0} onBack={()=>{setPage('Proyectos');setUnifilarId(null)}}/>}</main></div>}
 function PlanImage({projects}:{projects:Row[]}){
  const [project,setProject]=useState(''),[revision,setRevision]=useState(0),[image,setImage]=useState(''),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(false);
@@ -138,7 +161,6 @@ function PlanImage({projects}:{projects:Row[]}){
  }
  return <section className="card"><h3>Plano del proyecto</h3><label htmlFor="plan-project">Proyecto</label><select id="plan-project" value={project} disabled={busy} onChange={e=>{setMessage('');setProject(e.target.value)}}><option value="">Seleccionar proyecto</option>{projects.map(p=><option key={p.id} value={p.id}>{p.name} (#{p.id})</option>)}</select>{projects.length===0&&<p>Creá un proyecto para cargar su plano.</p>}{project&&<><form key={project} className="plan-form" onSubmit={upload}><label htmlFor="plan-file">Imagen del plano (obligatorio)</label><p id="plan-help">PNG o JPEG, hasta 10 MiB y 40 millones de píxeles. Al guardar se reemplaza el plano anterior.</p><input id="plan-file" name="plan" type="file" accept="image/png,image/jpeg" required aria-describedby="plan-help" onChange={()=>setError('')}/><button disabled={busy} type="submit">{busy?'Guardando…':'Guardar plano'}</button></form>{loading&&<p>Cargando plano…</p>}<p role="status">{message}</p>{error&&<p role="alert" className="error">{error}</p>}{image&&<figure><img className="plan-image" src={image} alt="Plano cargado del proyecto"/><figcaption>Plano guardado del proyecto.</figcaption></figure>}</>}</section>
 }
-function Dashboard({references}:{references:Record<string,Row[]>}){return <section className="card"><h3>Resumen</h3><p>Clientes: {references.clients?.length ?? '—'}</p><p>Proyectos: {references.projects?.length ?? '—'}</p><p>Tableros: {references.boards?.length ?? '—'}</p><p>Materiales: {references.materials?.length ?? '—'}</p></section>}
 // Diagrama unifilar por obra: tableros a la izquierda, circuitos conectados a la derecha.
 // Los nodos se identifican por ID de base de datos, aunque dos circuitos se llamen igual.
 export const UNIFILAR_ROW=70;
@@ -159,6 +181,7 @@ export function buildDiagram(data:Row){
 }
 function Unifilar({project,onBack}:{project:number;onBack:()=>void}){
  const [data,setData]=useState<Row|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
+ const diagram=useMemo(()=>data&&data.boards.length>0?buildDiagram(data):null,[data]);
  useEffect(()=>{
   setData(null);setError('');setLoading(true);
   // AbortController: la respuesta tardía de una obra nunca asoma en la siguiente (U2).
@@ -171,18 +194,15 @@ function Unifilar({project,onBack}:{project:number;onBack:()=>void}){
   <button onClick={()=>window.print()}>Imprimir o guardar como PDF</button>
   {loading&&<p>Cargando…</p>}
   {error&&<p role="alert" className="error">{error}</p>}
-  {data&&(data.boards.length===0?<p>Esta obra todavía no tiene tableros.</p>:(()=>{
-   const {nodes,edges}=buildDiagram(data);
-   return <>
+  {data&&(data.boards.length===0?<p>Esta obra todavía no tiene tableros.</p>:diagram&&<>
     <div className="unifilar-flow" data-testid="unifilar-diagram">
-     <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} fitView nodesDraggable={false} nodesConnectable={false}>
+     <ReactFlow nodes={diagram.nodes} edges={diagram.edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} fitView nodesDraggable={false} nodesConnectable={false}>
       <Background/><Controls/>
      </ReactFlow>
     </div>
     {/* Alternativa textual accesible del diagrama (guía: gráficos complejos con alternativa semántica). */}
     <ul className="visually-hidden" aria-label="Contenido del unifilar">{data.boards.map((b:Row)=><li key={b.id}><strong>{b.name}</strong>{b.circuits.length===0?' · Sin circuitos':''}<ul>{b.circuits.map((c:Row)=><li key={c.id}>{[c.identifier,c.description,c.protection].filter(Boolean).join(' · ')}</li>)}</ul></li>)}</ul>
-   </>;
-  })())}
+   </>)}
  </section>;
 }
 const root = document.getElementById('root');

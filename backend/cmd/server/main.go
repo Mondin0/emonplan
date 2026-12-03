@@ -17,7 +17,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/phpdave11/gofpdf"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -119,6 +118,7 @@ func main() {
 		registerUnifilar(r, unifilarDB{db})
 		registerSchemes(r, db)
 		registerQuotations(r, db)
+		registerProfileAndBoards(r, profileBoardDB{db})
 		r.Get("/api/me", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{"authenticated":true}`))
@@ -256,10 +256,10 @@ func registerQuotations(r chi.Router, db *pgxpool.Pool) {
 			http.Error(w, "invalid id", 400)
 			return
 		}
-		var project string
-		var version int
-		var labor int64
-		err = db.QueryRow(r.Context(), `SELECT project_name,version,labor_cents FROM quotations WHERE id=$1`, id).Scan(&project, &version, &labor)
+		var data quotationPDFData
+		data.ID = id
+		err = db.QueryRow(r.Context(), `SELECT project_name,version,labor_cents,created_at,client_name,issuer_name,issuer_phone,validity_days FROM quotations WHERE id=$1`, id).
+			Scan(&data.ProjectName, &data.Version, &data.LaborCents, &data.CreatedAt, &data.ClientName, &data.IssuerName, &data.IssuerPhone, &data.ValidityDays)
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -270,39 +270,21 @@ func registerQuotations(r chi.Router, db *pgxpool.Pool) {
 			return
 		}
 		defer rows.Close()
-		pdf := gofpdf.New("P", "mm", "A4", "")
-		pdf.AddPage()
-		pdf.SetFont("Arial", "B", 16)
-		tr := pdf.UnicodeTranslatorFromDescriptor("")
-		pdf.Cell(0, 10, tr(fmt.Sprintf("Presupuesto #%d - versión %d", id, version)))
-		pdf.Ln(12)
-		pdf.SetFont("Arial", "", 11)
-		pdf.Cell(0, 8, tr("Proyecto: "+project))
-		pdf.Ln(10)
-		var total int64
 		for rows.Next() {
-			var name, unit, qty string
-			var price, line int64
-			if rows.Scan(&name, &unit, &qty, &price, &line) != nil {
+			var item quotationPDFItem
+			if rows.Scan(&item.Name, &item.Unit, &item.Quantity, &item.PriceCents, &item.TotalCents) != nil {
 				http.Error(w, "database error", 500)
 				return
 			}
-			total += line
-			pdf.MultiCell(0, 7, tr(fmt.Sprintf("%s | %s %s | $%d,%02d | $%d,%02d", name, qty, unit, price/100, price%100, line/100, line%100)), "", "", false)
+			data.Items = append(data.Items, item)
 		}
 		if rows.Err() != nil {
 			http.Error(w, "database error", 500)
 			return
 		}
-		total += labor
-		pdf.Ln(5)
-		pdf.Cell(0, 8, fmt.Sprintf("Mano de obra: $%d,%02d", labor/100, labor%100))
-		pdf.Ln(8)
-		pdf.SetFont("Arial", "B", 12)
-		pdf.Cell(0, 8, fmt.Sprintf("Total: $%d,%02d", total/100, total%100))
 		w.Header().Set("Content-Type", "application/pdf")
 		w.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=presupuesto-%d.pdf", id))
-		if err = pdf.Output(w); err != nil {
+		if err = renderQuotationPDF(w, data); err != nil {
 			log.Printf("pdf: %v", err)
 		}
 	})
@@ -342,9 +324,13 @@ func registerQuotations(r chi.Router, db *pgxpool.Pool) {
 		}
 		defer tx.Rollback(r.Context())
 		var id int64
-		err = tx.QueryRow(r.Context(), `INSERT INTO quotations(project_id,project_name,version,labor_cents)
-            SELECT p.id, p.name, (SELECT COALESCE(MAX(version),0)+1 FROM quotations WHERE project_id=p.id), $2
-            FROM projects p WHERE p.id=$1 RETURNING id`, v.ProjectID, v.LaborCents).Scan(&id)
+		err = tx.QueryRow(r.Context(), `INSERT INTO quotations(project_id,project_name,version,labor_cents,client_name,issuer_name,issuer_phone,validity_days)
+            SELECT p.id, p.name, (SELECT COALESCE(MAX(version),0)+1 FROM quotations WHERE project_id=p.id), $2,
+                   c.name,
+                   COALESCE((SELECT business_name FROM installer_profile WHERE id=true), ''),
+                   COALESCE((SELECT phone FROM installer_profile WHERE id=true), ''),
+                   COALESCE((SELECT validity_days FROM installer_profile WHERE id=true), 15)
+            FROM projects p JOIN clients c ON c.id = p.client_id WHERE p.id=$1 RETURNING id`, v.ProjectID, v.LaborCents).Scan(&id)
 		if err == nil {
 			_, err = tx.Exec(r.Context(), `INSERT INTO quotation_items(quotation_id,name,unit,quantity,price_cents,total_cents) SELECT $1,m.name,m.unit,pm.quantity,m.price_cents,round(pm.quantity*m.price_cents)::bigint FROM project_materials pm JOIN materials m ON m.id=pm.material_id WHERE pm.project_id=$2`, id, v.ProjectID)
 		}

@@ -9,3 +9,9 @@ export function pesoCents(value = '') {
   if (!Number.isSafeInteger(cents)) throw new Error('El importe es demasiado grande.');
   return cents;
 }
+
+export function formatPesoInput(cents: number) {
+  const whole = String(Math.trunc(cents / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const fraction = String(Math.abs(cents % 100)).padStart(2, '0');
+  return `${whole},${fraction}`;
+}

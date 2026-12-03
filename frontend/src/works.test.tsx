@@ -13,7 +13,7 @@ const response = (data: unknown) => ({ok: true, status: 200, json: async () => d
 const failure = {ok: false, status: 500, text: async () => 'error'};
 const button = (name: string) => screen.getByRole('button', {name});
 
-it('crea el cliente en la obra y permite reintentar el guardado sin duplicarlo', async () => {
+it('crea el cliente en el paso 1 y permite reintentar el trabajo sin duplicar el cliente', async () => {
   let workAttempts = 0;
   const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
     if (options?.method !== 'POST') return response([]);
@@ -25,27 +25,22 @@ it('crea el cliente en la obra y permite reintentar el guardado sin duplicarlo',
   const user = userEvent.setup();
   render(<App/>);
 
-  await user.click(await screen.findByRole('button', {name: 'Nueva obra'}));
-  await user.type(screen.getByLabelText('Nombre de la obra'), 'Casa de Martín');
-  await user.click(button('Agregar cliente'));
+  await user.click(await screen.findByRole('button', {name: '+ Nuevo presupuesto'}));
   await user.type(screen.getByLabelText('Nombre del cliente'), 'Martín');
-  await user.click(button('Guardar cliente'));
-  await user.click(button('Guardar obra'));
-  expect((await screen.findByRole('alert')).textContent).toContain('No pudimos guardar la obra');
-  expect(screen.getByLabelText('Nombre de la obra')).toHaveProperty('value', 'Casa de Martín');
-  expect(screen.getByLabelText('Cliente existente')).toHaveProperty('value', '4');
-  await user.click(button('Guardar obra'));
+  await user.type(screen.getByLabelText('¿Qué trabajo vas a hacer?'), 'Casa de Martín');
+  await user.click(button('Siguiente'));
 
-  await screen.findByRole('heading', {name: 'Casa de Martín'});
-  await screen.findByRole('heading', {name: 'Presupuesto'});
-  expect(screen.getByText('Martín', {exact: true})).toBeTruthy();
-  expect(screen.getByText('Pendiente', {exact: true})).toBeTruthy();
+  expect((await screen.findByRole('alert')).textContent).toContain('No pudimos guardar el trabajo');
+  expect(screen.getByLabelText('¿Qué trabajo vas a hacer?')).toHaveProperty('value', 'Casa de Martín');
+  await user.click(button('Siguiente'));
+
+  await screen.findByRole('heading', {name: '¿Qué materiales lleva?'});
   const posts = fetcher.mock.calls.filter(([, options]) => options?.method === 'POST');
   expect(posts.map(([path]) => path)).toEqual(['/api/clients', '/api/projects', '/api/projects']);
   expect(JSON.parse(String(posts[2][1]?.body))).toEqual({name: 'Casa de Martín', client_id: 4});
 });
 
-it('aísla el presupuesto y conserva la descarga si falla la lectura tras generarlo', async () => {
+it('conserva la descarga si falla la recarga de historial y ofrece copia manual de WhatsApp', async () => {
   const work = {id: 7, name: 'Casa de Martín', status: 'pendiente', client_id: 4};
   let generated = false;
   const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
@@ -65,10 +60,12 @@ it('aísla el presupuesto y conserva la descarga si falla la lectura tras genera
   vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('bloqueado'));
   render(<App/>);
 
-  await user.click(await screen.findByRole('button', {name: 'Casa de Martín'}));
-  expect(await screen.findByText('Todavía no hay presupuestos para esta obra.')).toBeTruthy();
+  await user.click(await screen.findByRole('button', {name: /Casa de Martín/}));
+  await screen.findByRole('heading', {name: '¿Qué materiales lleva?'});
+  await user.click(button('Siguiente: Mano de obra'));
   await user.type(screen.getByLabelText('Mano de obra (pesos)'), '100,25');
   await user.click(button('Generar presupuesto'));
+
   expect((await screen.findByRole('link', {name: 'Descargar PDF'})).getAttribute('href')).toBe('/api/quotations/42/pdf');
   expect(screen.queryByText('Otra obra')).toBeNull();
   await user.click(button('Copiar mensaje para WhatsApp'));
@@ -99,18 +96,18 @@ it('guarda el proveedor y reintenta asociar el material sin duplicar su alta', a
   const user = userEvent.setup();
   render(<App/>);
 
-  await user.click(await screen.findByRole('button', {name: 'Casa de Martín'}));
-  await user.click(await screen.findByRole('button', {name: 'Generar presupuesto'}));
-  expect((await screen.findByRole('alert')).textContent).toContain('o agregá un material');
-  await user.click(await screen.findByRole('button', {name: 'Agregar material'}));
-  await user.click(button('Nuevo material de catálogo'));
+  await user.click(await screen.findByRole('button', {name: /Casa de Martín/}));
+  await screen.findByRole('heading', {name: '¿Qué materiales lleva?'});
+  await user.click(button('+ Cargar material nuevo'));
   await user.type(screen.getByLabelText('Nombre del material'), 'Cable');
+  await user.clear(screen.getByLabelText('Unidad'));
   await user.type(screen.getByLabelText('Unidad'), 'm');
   await user.type(screen.getByLabelText('Precio por unidad (pesos)'), '125,00');
   await user.type(screen.getByLabelText('Proveedor (opcional)'), 'Electricidad Centro');
+  await user.clear(screen.getByLabelText('Cantidad'));
   await user.type(screen.getByLabelText('Cantidad'), '2');
   await user.click(button('Guardar material'));
-  expect((await screen.findByRole('alert')).textContent).toContain('El material quedó guardado en el catálogo');
+  expect((await screen.findByRole('alert')).textContent).toContain('El material quedó guardado en Mis precios');
   await user.click(button('Guardar material'));
   await waitFor(() => expect(fetcher.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(3));
   const posts = fetcher.mock.calls.filter(([, options]) => options?.method === 'POST');
@@ -119,7 +116,8 @@ it('guarda el proveedor y reintenta asociar el material sin duplicar su alta', a
     ['/api/project-materials', {project_id: 7, material_id: 9, quantity: 2}],
     ['/api/project-materials', {project_id: 7, material_id: 9, quantity: 2}],
   ]);
-  expect(await screen.findByText('Electricidad Centro')).toBeTruthy();
+  expect(await screen.findByText(/Electricidad Centro/)).toBeTruthy();
+  await user.click(button('Siguiente: Mano de obra'));
   await user.click(button('Generar presupuesto'));
   await screen.findByRole('link', {name: 'Descargar PDF'});
   expect(fetcher.mock.calls.find(([path, options]) => path === '/api/quotations' && options?.method === 'POST')?.[1]?.body)

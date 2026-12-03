@@ -1,4 +1,4 @@
-.PHONY: setup up down logs test test-integration test-e2e dev
+.PHONY: setup up down logs doctor test test-integration test-e2e dev
 setup:
 	sh scripts/setup.sh
 up:
@@ -7,10 +7,13 @@ down:
 	docker compose down
 logs:
 	docker compose logs -f --tail=100
+doctor:
+	sh scripts/doctor.sh
 dev:
 	docker compose -f compose.yaml -f compose.dev.yaml up --build --watch
 test:
 	sh scripts/test-lifecycle.sh
+	sh scripts/test-doctor.sh
 	cd backend && go test ./...
 	cd frontend && npm test -- --run && npm run build
 test-integration:

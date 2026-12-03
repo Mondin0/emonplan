@@ -125,7 +125,7 @@ function Lesson({lesson, number, total, heading, back, next, onNavigate}: {
       </fieldset>
       {source && <p className="lesson-source"><a href={source.url} target="_blank" rel="noreferrer">{source.label} (abre en otra pestaña)</a></p>}
       {onNavigate && <div className="lesson-controls">
-        {['Obras', 'Clientes', 'Materiales'].map(page => <button key={page} onClick={() => onNavigate(page)}>Ir a {page}</button>)}
+        {['Trabajos', 'Clientes', 'Mis precios'].map(page => <button key={page} onClick={() => onNavigate(page)}>Ir a {page}</button>)}
       </div>}
       {next && <button onClick={next}>Siguiente lección</button>}
     </article>
