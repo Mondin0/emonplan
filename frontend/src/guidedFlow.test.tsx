@@ -266,4 +266,79 @@ describe('Flujo guiado de 4 pasos y 3 pestañas', () => {
     expect(screen.getByRole('button', {name: 'Planos'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Proyectos'})).toBeTruthy();
   });
+
+  it('advierte en Paso 2 y Paso 3 cuando la obra tiene materiales sin precio ($0), permite editar el precio inline y abrir Studio avanzado para esa obra', async () => {
+    const materials = [
+      {id: 10, name: 'Descargador DPS', category: 'Tablero', unit: 'u', price_cents: 0, supplier: ''},
+      {id: 11, name: 'Térmica 16A', category: 'Tablero', unit: 'u', price_cents: 1500000, supplier: ''},
+    ];
+    const lines = [
+      {id: 1, project_id: 5, material_id: 10, quantity: 1},
+      {id: 2, project_id: 5, material_id: 11, quantity: 2},
+    ];
+    const updatedMaterials: Array<{id: number; body: any}> = [];
+    const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      if (url === '/api/me') return okJson({email: 'owner@test'});
+      if (url === '/api/profile') return okJson({business_name: 'Gabi', phone: '', validity_days: 15});
+      if (url === '/api/clients') return okJson([{id: 1, name: 'Ana'}]);
+      if (url === '/api/projects') return okJson([{id: 5, client_id: 1, name: 'Tablero Ana', status: 'pendiente'}]);
+      if (url === '/api/materials' && method === 'GET') return okJson(materials.map(m => ({...m})));
+      const matPut = /^\/api\/materials\/(\d+)$/.exec(url);
+      if (matPut && method === 'PUT') {
+        const id = Number(matPut[1]);
+        updatedMaterials.push({id, body});
+        const idx = materials.findIndex(m => m.id === id);
+        if (idx >= 0) materials[idx] = {...materials[idx], ...body};
+        return okJson({id});
+      }
+      if (url === '/api/project-materials' && method === 'GET') return okJson(lines.map(l => ({...l})));
+      const pmPut = /^\/api\/project-materials\/(\d+)$/.exec(url);
+      if (pmPut && method === 'PUT') {
+        const id = Number(pmPut[1]);
+        const idx = lines.findIndex(l => l.id === id);
+        if (idx >= 0) lines[idx] = {...lines[idx], quantity: body.quantity};
+        return okJson({id});
+      }
+      if (url === '/api/quotations') return okJson([]);
+      if (url === '/api/projects/5/board-design') return okJson({parts: []});
+      return okJson([]);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const user = userEvent.setup();
+    render(<App/>);
+
+    await user.click(await screen.findByRole('button', {name: /Tablero Ana/}));
+    await screen.findByRole('heading', {name: '¿Qué materiales lleva?'});
+    expect(await screen.findByText(/1 material sin precio \(\$0\)/i)).toBeTruthy();
+
+    // Verificar aviso también en Paso 3 y volver a Paso 2 para cargar precio inline.
+    await user.click(screen.getByRole('button', {name: 'Siguiente: Mano de obra'}));
+    await screen.findByRole('heading', {name: '¿Cuánto cobrás de mano de obra?'});
+    expect(screen.getByText(/1 material sin precio \(\$0\)/i)).toBeTruthy();
+    await user.click(screen.getByRole('button', {name: '← Atrás'}));
+    await screen.findByRole('heading', {name: '¿Qué materiales lleva?'});
+
+    await user.click(screen.getByRole('button', {name: 'Editar cantidad de Descargador DPS'}));
+    const priceInput = screen.getByLabelText('Precio unitario de Descargador DPS (pesos)');
+    await user.clear(priceInput);
+    await user.type(priceInput, '18.500');
+    await user.click(screen.getByRole('button', {name: 'Guardar'}));
+
+    await waitFor(() => expect(updatedMaterials).toHaveLength(1));
+    expect(updatedMaterials[0]).toEqual({
+      id: 10,
+      body: {name: 'Descargador DPS', category: 'Tablero', unit: 'u', price_cents: 1850000, supplier: ''},
+    });
+    expect(screen.queryByText(/material sin precio/i)).toBeNull();
+    expect(screen.getByText(/\$\s*48\.500/)).toBeTruthy();
+
+    // Enlace directo a Studio avanzado con la obra preseleccionada en Materiales.
+    await user.click(screen.getByRole('button', {name: /Abrir Studio avanzado/i}));
+    await screen.findByRole('heading', {name: 'Gabinete DIN'});
+    await user.click(within(screen.getByRole('group', {name: 'Modo del tablero'})).getByRole('button', {name: 'Materiales'}));
+    await waitFor(() => expect(screen.getByLabelText('Obra de destino')).toHaveProperty('value', '5'));
+  });
 });

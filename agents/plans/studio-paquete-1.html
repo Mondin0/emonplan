@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EmonPlan · Studio Paquete 1 (Gabinetes, accesorios, JSON y presupuesto)</title>
+  <style>
+    :root {
+      --bg: #edf3f4;
+      --surface: #ffffff;
+      --ink: #152835;
+      --muted: #455c66;
+      --border: #cddde0;
+      --accent: #102e3d;
+      --teal: #147a6f;
+      --teal-soft: #e3f4f1;
+      --amber: #97601d;
+      --amber-soft: #fdf4e7;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.55 system-ui, -apple-system, sans-serif; }
+    main { max-inline-size: 68rem; margin-inline: auto; padding: 1rem; }
+    header, section { padding: clamp(1rem, 3.5vw, 1.8rem); margin-block-end: 1rem; border-radius: .8rem; }
+    header { background: var(--accent); color: #fff; }
+    header p { color: #d3e5ea; margin-block: .35rem 0; }
+    .eyebrow { text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; font-weight: 700; color: #8ad6cb; }
+    section { background: var(--surface); border: 1px solid var(--border); }
+    h1, h2, h3 { line-height: 1.2; margin-block-start: 0; }
+    h2 { font-size: 1.25rem; margin-block-end: .75rem; }
+    p, li { max-inline-size: 76ch; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+    .box { border: 1px solid var(--border); border-radius: .6rem; padding: 1rem; background: #f9fcfc; }
+    .box.after { border-inline-start: 4px solid var(--teal); background: var(--teal-soft); }
+    .box.before { border-inline-start: 4px solid var(--amber); background: var(--amber-soft); }
+    .box h3 { font-size: 1rem; margin-block-end: .4rem; }
+    .mockup { background: #132c35; color: #e9f4f0; border-radius: .65rem; padding: 1rem; overflow-x: auto; }
+    .mockup-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .5rem; font-size: .9rem; color: #bfd4d4; margin-block-end: .75rem; }
+    .rail-demo { display: grid; grid-template-columns: repeat(12, minmax(2.2rem, 1fr)); gap: 4px; background: #263e49; padding: .5rem; border-radius: .4rem; margin-block-end: .65rem; }
+    .slot { background: #1b343e; border: 1px dashed #698690; border-radius: 3px; text-align: center; padding: .45rem .15rem; font-size: .72rem; color: #c4d7dc; }
+    .part { border-radius: 4px; padding: .45rem .25rem; text-align: center; font-size: .74rem; font-weight: 700; color: #152835; background: #e8f0ef; border-block-start: 4px solid #97601d; }
+    .part.dif { border-block-start-color: #136c71; }
+    .part.dps { border-block-start-color: #8f3f72; }
+    .part.pe { border-block-start-color: #46703a; }
+    .part.n { border-block-start-color: #236fa6; }
+    .part.bus { border-block-start-color: #5b5f97; }
+    table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+    th, td { text-align: start; padding: .55rem .6rem; border-block-end: 1px solid var(--border); vertical-align: top; }
+    thead th { background: #f2f7f8; font-weight: 700; }
+    .tag { display: inline-block; padding: .12rem .45rem; border-radius: 999px; font-size: .78rem; font-weight: 600; background: #e4eff1; color: #163b49; }
+    .roadmap { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; padding: 0; margin: .75rem 0 0; }
+    .roadmap li { padding: .35rem .7rem; border-radius: .45rem; border: 1px solid var(--border); font-size: .88rem; background: #f7fafb; }
+    .roadmap li.current { background: var(--teal); color: #fff; border-color: var(--teal); font-weight: 700; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: #edf3f5; padding: .08rem .3rem; border-radius: 3px; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <p class="eyebrow">Ficha de paquete · EmonPlan Studio</p>
+    <h1>Studio Paquete 1: Gabinetes 12/18/24, catálogo ampliado, JSON y envío a presupuesto</h1>
+    <p>Amplía Studio desde un gabinete fijo de 12 módulos aislado en el navegador hasta un editor multi-riel con atributos de compra, respaldo JSON portable y envío directo de materiales a una obra real.</p>
+    <ul class="roadmap" aria-label="Secuencia acordada de paquetes">
+      <li class="current">1. Studio Paquete 1 (esta ficha)</li>
+      <li>2. Studio Paquete 2 (recorridos, escala/metros, fullscreen, PNG/PDF)</li>
+      <li>3. Planos (PDF, escala, símbolos)</li>
+      <li>4. Normativa (jurisdicción + checklist)</li>
+    </ul>
+  </header>
+
+  <section>
+    <h2>1. Antes y después (ejemplo concreto)</h2>
+    <div class="grid-2">
+      <div class="box before">
+        <h3>Antes (MVP actual)</h3>
+        <ul>
+          <li>Gabinete fijo de <strong>12 módulos</strong> (1 solo riel).</li>
+          <li>Solo 4 piezas genéricas (Térmica 2P, Diferencial 2P, Bornera N, Bornera PE) sin amperaje ni accesorios.</li>
+          <li>El diseño vive únicamente en <code>localStorage</code>; no se puede exportar, compartir ni respaldar.</li>
+          <li>En <strong>Materiales</strong> solo se consulta una tabla: hay que volver a cargar cada pieza a mano en el cómputo de la obra.</li>
+        </ul>
+      </div>
+      <div class="box after">
+        <h3>Después (Studio Paquete 1)</h3>
+        <ul>
+          <li>Selector de gabinete: <strong>12</strong> (1×12), <strong>18</strong> (1×18) o <strong>24 módulos</strong> (2 rieles de 12), con cableado entre rieles y bloqueo seguro al achicar.</li>
+          <li><strong>9 piezas DIN</strong> (térmicas 1P/2P/4P, diferenciales 2P/4P, descargador DPS, peine de distribución y borneras N/PE) + <strong>atributo de compra opcional</strong> (ej. 16A, 20A, 40A 30mA).</li>
+          <li>Botones <strong>Exportar JSON</strong> e <strong>Importar JSON</strong> con validación estricta del archivo.</li>
+          <li>En <strong>Materiales</strong>: elegís una obra, decidís si incluir el gabinete DIN y sumás los renglones directo a su cómputo (creando faltantes en <em>Mis precios</em> con <strong>$0</strong> sin pisar precios previos).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Maqueta visual · Gabinete de 24 módulos (2 rieles)</h2>
+    <div class="mockup" role="img" aria-label="Maqueta de gabinete DIN de 24 módulos en dos rieles de 12 posiciones">
+      <div class="mockup-head">
+        <strong>Gabinete DIN · 24 módulos (2 rieles × 12)</strong>
+        <span>13 de 24 módulos ocupados · Trifásico</span>
+      </div>
+      <div class="rail-demo" aria-hidden="true">
+        <div class="part" style="grid-column: span 4;">Térmica 4P<br><small>32A (1–4)</small></div>
+        <div class="part dif" style="grid-column: span 4;">Diferencial 4P<br><small>40A 30mA (5–8)</small></div>
+        <div class="part dps" style="grid-column: span 2;">DPS<br><small>9–10</small></div>
+        <div class="slot">11</div>
+        <div class="slot">12</div>
+      </div>
+      <div class="rail-demo" aria-hidden="true">
+        <div class="part" style="grid-column: span 2;">Térmica<br><small>16A (13–14)</small></div>
+        <div class="part" style="grid-column: span 1;">T1P<br><small>10A</small></div>
+        <div class="part bus" style="grid-column: span 1;">Peine<br><small>16</small></div>
+        <div class="part n" style="grid-column: span 1;">N<br><small>17</small></div>
+        <div class="part pe" style="grid-column: span 1;">PE<br><small>18</small></div>
+        <div class="slot">19</div><div class="slot">20</div><div class="slot">21</div><div class="slot">22</div><div class="slot">23</div><div class="slot">24</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Recorrido del instalador paso a paso</h2>
+    <ol>
+      <li><strong>Configurar el proyecto.</strong> Abre <em>Studio avanzado</em>, define nombre, alimentación (monofásico/trifásico) y elige el gabinete (<code>12</code>, <code>18</code> o <code>24</code> módulos).</li>
+      <li><strong>Montar y especificar piezas.</strong> Monta piezas del catálogo ampliado (por ejemplo, Diferencial 2P, Térmica 2P y Térmica 1P) en el riel 1 o 2. Al seleccionar una térmica o diferencial montada, puede asignarle corriente/especificación (ej. <code>16A</code>, <code>20A</code>, <code>40A 30mA</code>). Si intenta achicar el gabinete con piezas en posiciones superiores, Studio bloquea el cambio e indica qué posiciones liberar.</li>
+      <li><strong>Conectar entre rieles.</strong> En <em>Conectar</em>, une bornes dentro del mismo riel o entre el riel 1 y el riel 2; los tramos inter-riel se trazan ortogonalmente por el canal lateral sin perder edición de color, sección ni Deshacer/Rehacer.</li>
+      <li><strong>Respaldar o trasladar en JSON.</strong> Pulsa <em>Exportar JSON</em> para descargar el archivo del tablero. Con <em>Importar JSON</em> puede cargar un archivo válido (si está corrupto o fuera de rango, Studio avisa y mantiene el diseño actual intacto).</li>
+      <li><strong>Sumar materiales a una obra.</strong> En <em>Materiales</em> ve las piezas agrupadas por tipo y atributo de compra (ej. <em>Térmica 16A</em> separada de <em>Térmica 20A</em>). Selecciona una obra existente, elige si incluir el gabinete DIN (marcado por defecto) y pulsa <em>Sumar a obra</em>. Studio crea en <em>Mis precios</em> los ítems nuevos con precio <code>$0</code> (sin tocar los existentes), suma las cantidades al cómputo de la obra y deja los cables fuera hasta el Paquete 2.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>4. Cómo se implementará</h2>
+    <table>
+      <thead>
+        <tr><th>Capa / Archivo</th><th>Cambio mínimo previsto</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>frontend/src/Studio.tsx</code></td>
+          <td>
+            <ul>
+              <li>Extender el modelo <code>Draft</code> con <code>cabinet: 12 | 18 | 24</code> (por defecto <code>12</code> para retrocompatibilidad total con <code>emonplan.studio.v1</code>) y atributo opcional <code>spec?: string</code> en <code>MountedPart</code>.</li>
+              <li>Ampliar <code>catalog</code> manteniendo intactas las 4 claves previas (<code>breaker</code>, <code>differential</code>, <code>neutral</code>, <code>earth</code>) y agregando <code>breaker1p</code>, <code>breaker4p</code>, <code>differential4p</code>, <code>dps</code> y <code>busbar</code>.</li>
+              <li>Renderizar 1 riel (12 o 18) o 2 rieles (24: 1–12 y 13–24) en una grilla unificada para que el SVG de cables trace rutas ortogonales intra-riel e inter-riel con precisión.</li>
+              <li>Agregar serialización/validación reutilizable (<code>parseStudioDraft</code>) compartida entre <code>localStorage</code> e <em>Importar JSON</em>, y descarga limpia en <em>Exportar JSON</em>.</li>
+              <li>Recibir prop opcional <code>api</code> desde <code>main.tsx</code> para listar obras (<code>GET /api/projects</code>) y sincronizar los componentes DIN (+ gabinete opcional) en <code>/api/materials</code> y <code>/api/project-materials</code>, sumando cantidades cuando el material ya existe en la obra.</li>
+            </ul>
+          </td>
+        </tr>
+        <tr>
+          <td><code>frontend/src/studio.css</code></td>
+          <td>Estilos responsivos y táctiles para 12/18 módulos y 2 rieles de 12 (24 módulos), barra de JSON, selector de especificación y bloque de exportación a obra.</td>
+        </tr>
+        <tr>
+          <td><code>frontend/src/main.tsx</code></td>
+          <td>Pasar <code>api={api}</code> a <code>&lt;Studio api={api} /&gt;</code> sin alterar rutas ni navegación.</td>
+        </tr>
+        <tr>
+          <td>Backend / PostgreSQL</td>
+          <td><strong>Sin migraciones ni endpoints nuevos.</strong> Se reutilizan <code>GET /api/projects</code>, <code>GET/POST /api/materials</code> (<code>price_cents &gt;= 0</code> ya validado en <code>001_initial.sql</code>) y <code>GET/POST/PUT /api/project-materials</code> (sumando sobre <code>UNIQUE(project_id, material_id)</code>).</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>5. Límites acordados (qué queda fuera de este paquete)</h2>
+    <ul>
+      <li><strong>Studio Paquete 2:</strong> edición manual de recorridos de cables, escala física en mm/módulo y estimación de metros con margen, pantalla completa y exportación PNG/PDF.</li>
+      <li><strong>Envío de cables al presupuesto:</strong> queda excluido en Paquete 1 porque todavía se cuentan en tramos y no en metros.</li>
+      <li><strong>Normativa y cálculos eléctricos:</strong> las especificaciones (amperaje/polos) son valores informados por el usuario; Studio no valida cumplimiento AEA 90364 ni agrega fórmulas automáticas.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>6. Matriz de aceptación y verificaciones</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Precondiciones y datos de prueba</th>
+          <th>Acción</th>
+          <th>Resultado observable</th>
+          <th>Verificación</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>SP1-01</strong></td>
+          <td>Studio vacío (12 módulos por defecto).</td>
+          <td>Cambiar gabinete a 18 y luego a 24 módulos; montar Térmica en 1–2 y Bornera N en 13; conectar L1 superior con N superior; intentar bajar a 12 módulos; recargar.</td>
+          <td>Se muestran 2 rieles (posiciones 1–12 y 13–24), el tramo inter-riel se dibuja entre ambos rieles, achicar a 12 se bloquea indicando liberar posiciones 13–24, y al recargar persiste el gabinete 24 con piezas y tramo.</td>
+          <td><span class="tag">Vitest</span> <span class="tag">Playwright Docker</span></td>
+        </tr>
+        <tr>
+          <td><strong>SP1-02</strong></td>
+          <td>Gabinete de 18 o 24 módulos.</td>
+          <td>Montar Térmica 1P, Térmica 4P, Diferencial 4P, DPS, Peine y dos Térmicas 2P (una en <code>16A</code> y otra en <code>20A</code>); abrir Materiales; deshacer el último cambio de amperaje y rehacer.</td>
+          <td>Las piezas ocupan su ancho correcto (1, 2 o 4 módulos), Materiales separa <em>Térmica 16A</em> y <em>Térmica 20A</em> en renglones distintos, y Deshacer/Rehacer restaura la especificación y la agrupación.</td>
+          <td><span class="tag">Vitest</span> <span class="tag">Playwright Docker</span></td>
+        </tr>
+        <tr>
+          <td><strong>SP1-03</strong></td>
+          <td>Tablero con gabinete 24, piezas con <code>spec</code> y un tramo.</td>
+          <td>Exportar JSON; limpiar o modificar el tablero; intentar importar un JSON corrupto y uno con piezas fuera de rango; luego importar el JSON exportado.</td>
+          <td>Los archivos inválidos muestran aviso de error y dejan el tablero intacto. El archivo válido restaura nombre, alimentación, gabinete, piezas con <code>spec</code> y tramos, y los persiste en <code>localStorage</code>.</td>
+          <td><span class="tag">Vitest</span> <span class="tag">Playwright Docker</span></td>
+        </tr>
+        <tr>
+          <td><strong>SP1-04</strong></td>
+          <td>Obra existente en PostgreSQL con un material previo ya cargado en <em>Mis precios</em> con precio <code>$15.000</code> y cantidad <code>1</code> en la obra; Studio con 2 piezas de ese nombre, 1 pieza nueva (DPS) y 1 tramo de cable.</td>
+          <td>Abrir Materiales, seleccionar la obra, dejar tildado <em>Incluir gabinete DIN</em> y pulsar <em>Sumar a obra</em>. Luego abrir la obra y revisar su cómputo y <em>Mis precios</em>.</td>
+          <td>El material existente conserva su precio <code>$15.000</code> y suma su cantidad a <code>3</code>; los ítems nuevos (DPS y gabinete) se crean en <em>Mis precios</em> con <code>$0</code> y aparecen en la obra; el cable no se envía.</td>
+          <td><span class="tag">Vitest</span> <span class="tag">Playwright Docker</span></td>
+        </tr>
+        <tr>
+          <td><strong>SP1-05</strong></td>
+          <td>Borrador previo en <code>localStorage</code> sin campo <code>cabinet</code> ni <code>spec</code> + suite existente del repositorio.</td>
+          <td>Abrir Studio con borrador heredado; ejecutar pruebas de backend Go, frontend Vitest, build Vite y E2E Docker completo (escritorio + táctil).</td>
+          <td>El borrador heredado abre en gabinete 12 sin errores; se conservan ST-01 a ST-06, foco por teclado y flujo táctil; toda la suite pasa en verde.</td>
+          <td><span class="tag">go test</span> <span class="tag">Vitest</span> <span class="tag">Vite build</span> <span class="tag">Docker E2E</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

@@ -833,6 +833,87 @@ try {
   }
   await checkImage();
 
+  // Studio Paquete 1 (SP1-01..SP1-04): gabinete 24 (2 rieles), atributos, JSON y envío a obra real.
+  const preExistingMatResp = await page.request.post(`${base}/api/materials`, {
+    headers: { Origin: base },
+    data: { name: 'Térmica 16A', category: 'Tablero', unit: 'u', price_cents: 1500000, supplier: 'Electro E2E' },
+  });
+  assert.equal(preExistingMatResp.status(), 200);
+  const preExistingMat = await preExistingMatResp.json();
+  const preExistingLineResp = await page.request.post(`${base}/api/project-materials`, {
+    headers: { Origin: base },
+    data: { project_id: project, material_id: preExistingMat.id, quantity: 1 },
+  });
+  assert.equal(preExistingLineResp.status(), 200);
+
+  await page.evaluate(() => localStorage.removeItem('emonplan.studio.v1'));
+  await openStudioDesktop();
+  const cabinetSelect = page.getByLabel('Tamaño de gabinete', { exact: true });
+  await cabinetSelect.selectOption('24');
+  assert.equal(await page.getByRole('button', { name: /^Posición \d+: libre$/ }).count(), 24);
+  await page.getByRole('button', { name: /^Térmica\s*2 módulos/ }).click();
+  await studioSlot(page, 1).click();
+  await page.getByRole('button', { name: /^Térmica\s*2 módulos/ }).click();
+  await studioSlot(page, 3).click();
+  await page.getByRole('button', { name: /Descargador DPS.*2 módulos/ }).click();
+  await studioSlot(page, 5).click();
+  await page.getByRole('button', { name: /Bornera N.*1 módulo/ }).click();
+  await studioSlot(page, 13).click();
+
+  await lessonButton('Mover Térmica, posiciones 1–2').click();
+  await page.getByLabel('Especificación de compra', { exact: true }).selectOption('16A');
+  await lessonButton('Mover Térmica, posiciones 3–4').click();
+  await page.getByLabel('Especificación de compra', { exact: true }).selectOption('16A');
+
+  await lessonButton('Conectar').click();
+  await lessonButton('Térmica 16A, posición 1, L1 superior').click();
+  await lessonButton('Bornera N, posición 13, N superior').click();
+  await page.getByTestId('studio-wire-0').waitFor();
+
+  await cabinetSelect.selectOption('12');
+  assert.equal(await cabinetSelect.inputValue(), '24');
+  await page.getByText(/liberá las posiciones 13–24/i).waitFor();
+
+  const [jsonDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    lessonButton('Exportar JSON').click(),
+  ]);
+  const jsonText = readFileSync(await jsonDownload.path(), 'utf8');
+  assert.equal(JSON.parse(jsonText).cabinet, 24);
+
+  const importInput = page.getByLabel('Importar JSON', { exact: true });
+  await importInput.setInputFiles({ name: 'roto.json', mimeType: 'application/json', buffer: Buffer.from('{roto') });
+  await page.getByText(/no es un JSON válido/i).waitFor();
+  assert.equal(await cabinetSelect.inputValue(), '24');
+
+  await importInput.setInputFiles({ name: 'tablero-24.json', mimeType: 'application/json', buffer: Buffer.from(jsonText) });
+  await page.getByText('Tablero importado desde JSON.', { exact: true }).waitFor();
+  await studioSlot(page, 1, 'Térmica 16A').waitFor();
+  await studioSlot(page, 13, 'Bornera N').waitFor();
+
+  await studioMaterials(page).click();
+  await page.getByRole('row', { name: /^Térmica 16A.*2 módulos.*2$/ }).waitFor();
+  await page.getByRole('row', { name: /^Descargador DPS.*2 módulos.*1$/ }).waitFor();
+  const targetWorkSelect = page.getByLabel('Obra de destino', { exact: true });
+  await targetWorkSelect.locator('option').filter({ hasText: 'Proyecto E2E' }).waitFor({ state: 'attached' });
+  await targetWorkSelect.selectOption(String(project));
+  await lessonButton('Sumar a obra').click();
+  await page.getByText(/Materiales sumados a Proyecto E2E\./).waitFor();
+
+  const allMatsAfter = await (await page.request.get(`${base}/api/materials`)).json();
+  const allLinesAfter = await (await page.request.get(`${base}/api/project-materials`)).json();
+  const projectLinesAfter = allLinesAfter.filter(row => row.project_id === project);
+  const breakerMatAfter = allMatsAfter.find(row => row.id === preExistingMat.id);
+  assert.equal(breakerMatAfter.price_cents, 1500000);
+  assert.equal(Number(projectLinesAfter.find(row => row.material_id === preExistingMat.id).quantity), 3);
+  const dpsMat = allMatsAfter.find(row => row.name === 'Descargador DPS');
+  const cabinetMat = allMatsAfter.find(row => row.name === 'Gabinete DIN 24 módulos');
+  assert.equal(dpsMat.price_cents, 0);
+  assert.equal(cabinetMat.price_cents, 0);
+  assert.equal(Number(projectLinesAfter.find(row => row.material_id === dpsMat.id).quantity), 1);
+  assert.equal(Number(projectLinesAfter.find(row => row.material_id === cabinetMat.id).quantity), 1);
+  assert.equal(allMatsAfter.some(row => /cable.*sin asignar|tramo/i.test(row.name)), false);
+
   execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'stop'], { stdio: 'inherit' });
   execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'up', '-d', '--wait', '--wait-timeout', '180'], { stdio: 'inherit' });
   base = `http://${execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'port', 'frontend', '8080'], { encoding: 'utf8' }).trim()}`;

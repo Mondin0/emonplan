@@ -193,6 +193,7 @@ export function QuoteWizard({
   onWorkUpdated,
   onClientUpdated,
   onBackToJobs,
+  onOpenStudio,
 }: {
   api: Api;
   clients?: Client[];
@@ -203,6 +204,7 @@ export function QuoteWizard({
   onWorkUpdated: (work: Work) => void;
   onClientUpdated?: (client: Client) => void;
   onBackToJobs: () => void;
+  onOpenStudio?: (work: Work) => void;
 }) {
   const [work, setWork] = useState<Work | undefined>(initialWork);
   const [client, setClient] = useState<Client | undefined>(initialClient);
@@ -225,6 +227,7 @@ export function QuoteWizard({
   const [addingNewMaterial, setAddingNewMaterial] = useState(false);
   const [editingLine, setEditingLine] = useState<MaterialLine | null>(null);
   const [editQty, setEditQty] = useState('');
+  const [editPrice, setEditPrice] = useState('');
   const [newMatName, setNewMatName] = useState('');
   const [newMatUnit, setNewMatUnit] = useState('u');
   const [newMatPrice, setNewMatPrice] = useState('');
@@ -572,9 +575,12 @@ export function QuoteWizard({
   async function saveEditedLine(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!work || !editingLine || busy) return;
+    const mat = catalog.find(m => m.id === editingLine.material_id);
     let qty: number;
+    let nextPriceCents: number | null = null;
     try {
       qty = positiveQuantity(editQty);
+      if (mat) nextPriceCents = pesoCents(editPrice.trim());
     } catch (err) {
       setError((err as Error).message);
       return;
@@ -582,14 +588,30 @@ export function QuoteWizard({
     setBusy(true);
     setError('');
     try {
-      await api(`project-materials/${editingLine.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({project_id: work.id, material_id: editingLine.material_id, quantity: qty}),
-      });
-      setLines(prev => prev.map(l => (l.id === editingLine.id ? {...l, quantity: qty} : l)));
+      if (mat && nextPriceCents !== null && nextPriceCents !== mat.price_cents) {
+        const updatedMat = {
+          name: mat.name,
+          category: mat.category ?? '',
+          unit: mat.unit,
+          price_cents: nextPriceCents,
+          supplier: mat.supplier ?? '',
+        };
+        await api(`materials/${mat.id}`, {
+          method: 'PUT',
+          body: JSON.stringify(updatedMat),
+        });
+        setCatalog(prev => prev.map(item => (item.id === mat.id ? {...item, price_cents: nextPriceCents!} : item)));
+      }
+      if (qty !== editingLine.quantity) {
+        await api(`project-materials/${editingLine.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({project_id: work.id, material_id: editingLine.material_id, quantity: qty}),
+        });
+        setLines(prev => prev.map(l => (l.id === editingLine.id ? {...l, quantity: qty} : l)));
+      }
       setEditingLine(null);
     } catch {
-      setError('No pudimos actualizar la cantidad.');
+      setError('No pudimos actualizar el material.');
     } finally {
       setBusy(false);
     }
@@ -799,6 +821,11 @@ export function QuoteWizard({
     setStep((step - 1) as 1 | 2 | 3);
   }
 
+  const zeroPriceLines = lines.filter(line => (catalog.find(m => m.id === line.material_id)?.price_cents ?? 0) === 0);
+  const zeroPriceBanner = zeroPriceLines.length > 0
+    ? `Tenés ${zeroPriceLines.length} ${zeroPriceLines.length === 1 ? 'material sin precio ($0)' : 'materiales sin precio ($0)'}. Cargá sus valores en Mis precios antes de enviar el presupuesto.`
+    : '';
+
   return (
     <div className="guided-stack">
       <div className="wizard-bar">
@@ -975,6 +1002,12 @@ export function QuoteWizard({
             ⚡ Armar tablero visual {boardParts.length > 0 ? `(${boardParts.length} piezas)` : '(opcional)'}
           </button>
 
+          {onOpenStudio && (
+            <button type="button" className="work-secondary" disabled={busy} onClick={() => onOpenStudio(work)}>
+              Abrir Studio avanzado (18/24 mód. y cableado)
+            </button>
+          )}
+
           <section className="card guided-stack">
             {catalog.length > 0 && !addingNewMaterial && (
               <form className="picker-form" onSubmit={addCatalogLine} noValidate>
@@ -1040,6 +1073,7 @@ export function QuoteWizard({
               <p className="muted-copy" style={{margin: 0}}>Todavía no agregaste materiales.</p>
             ) : (
               <>
+                {zeroPriceBanner && <p role="status" className="error">{zeroPriceBanner}</p>}
                 <ul className="directory-list">
                   {lines.map(line => {
                     const mat = catalog.find(m => m.id === line.material_id);
@@ -1050,6 +1084,7 @@ export function QuoteWizard({
                           <strong>{mat?.name ?? 'Material'}</strong>
                           <p className="directory-meta">
                             {line.quantity} {mat?.unit ?? 'u'} · {pesos.format(lineCents / 100)}
+                            {(mat?.price_cents ?? 0) === 0 ? ' · Sin precio ($0)' : ''}
                             {mat?.supplier ? ` · ${mat.supplier}` : ''}
                           </p>
                         </div>
@@ -1062,6 +1097,16 @@ export function QuoteWizard({
                               value={editQty}
                               onChange={e => setEditQty(e.target.value)}
                             />
+                            {mat && (
+                              <input
+                                aria-label={`Precio unitario de ${mat.name} (pesos)`}
+                                className="qty-input"
+                                inputMode="decimal"
+                                placeholder="Precio ($)"
+                                value={editPrice}
+                                onChange={e => setEditPrice(e.target.value)}
+                              />
+                            )}
                             <button type="submit" className="btn-compact" disabled={busy}>Guardar</button>
                             <button type="button" className="work-secondary btn-compact" onClick={() => setEditingLine(null)}>Cancelar</button>
                           </form>
@@ -1072,9 +1117,13 @@ export function QuoteWizard({
                               className="work-secondary btn-compact"
                               aria-label={`Editar cantidad de ${mat?.name ?? 'material'}`}
                               disabled={busy}
-                              onClick={() => { setEditingLine(line); setEditQty(String(line.quantity)); }}
+                              onClick={() => {
+                                setEditingLine(line);
+                                setEditQty(String(line.quantity));
+                                setEditPrice(formatPesoInput(mat?.price_cents ?? 0));
+                              }}
                             >
-                              Editar
+                              {(mat?.price_cents ?? 0) === 0 ? 'Poner precio' : 'Editar'}
                             </button>
                             <button
                               type="button"
@@ -1136,6 +1185,8 @@ export function QuoteWizard({
               ))}
             </div>
           </div>
+
+          {zeroPriceBanner && <p role="status" className="error">{zeroPriceBanner}</p>}
 
           <div className="total-banner">
             <div className="total-line"><span>Materiales</span><span>{pesos.format(materialsSubtotalCents / 100)}</span></div>

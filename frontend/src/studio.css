@@ -1,8 +1,16 @@
 .studio { container-type: inline-size; }
+.studio.studio-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  overflow: auto;
+  padding: 1rem;
+  background: #edf3f4;
+}
 
 .studio-project {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1.15fr);
   gap: .75rem 1rem;
 }
 
@@ -13,12 +21,33 @@
 
 .studio-tools, .studio-tools > div { display: flex; flex-wrap: wrap; gap: .5rem; }
 .studio-tools { justify-content: space-between; margin-block: .75rem; }
-.studio-tools button { min-block-size: 44px; background: #f3f7f6; color: #18323b; border: 1px solid #cbd9d5; }
+.studio-tools button,
+.studio-file-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 44px;
+  padding: .45rem .85rem;
+  border-radius: 6px;
+  background: #f3f7f6;
+  color: #18323b;
+  border: 1px solid #cbd9d5;
+  font: inherit;
+  cursor: pointer;
+}
+.studio-file-btn { position: relative; overflow: hidden; }
+.studio-file-btn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.studio-file-btn:has(input:focus-visible) { outline: 3px solid #e69f32; outline-offset: -3px; }
 .studio-tools button[aria-disabled='true'] { color: #536d75; cursor: default; }
 
 .studio-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 15rem;
+  grid-template-columns: minmax(0, 1fr) 16rem;
   gap: 1rem;
   align-items: start;
 }
@@ -54,21 +83,26 @@
 
 .studio-rail {
   --slot-width: 34px;
+  --rail-cols: 12;
+  --wire-height: 280px;
   display: grid;
-  grid-template-columns: repeat(12, minmax(var(--slot-width), 1fr));
+  grid-template-columns: repeat(var(--rail-cols), minmax(var(--slot-width), 1fr));
   grid-template-rows: auto 8rem;
   gap: .45rem 2px;
   position: relative;
   isolation: isolate;
-  min-inline-size: calc(12 * var(--slot-width) + 22px + 1rem);
+  min-inline-size: calc(var(--rail-cols) * var(--slot-width) + (var(--rail-cols) - 1) * 2px + 1rem);
   padding: .5rem;
   background: #263e49;
   border-radius: 4px;
 }
 
-.studio-rail::before {
-  content: '';
-  grid-area: 2 / 1 / 3 / -1;
+.studio-rail-double {
+  grid-template-rows: auto 8rem auto 8rem;
+}
+
+.studio-din-bar {
+  grid-column: 1 / -1;
   align-self: center;
   block-size: 2.5rem;
   background: linear-gradient(#d7e2e0 0 11%, #788f91 11% 20%, #a9bbbc 20% 80%, #788f91 80% 89%, #d7e2e0 89%);
@@ -78,7 +112,6 @@
 }
 
 .studio-position {
-  grid-row: 1;
   padding: 0;
   min-block-size: 44px;
   border: 1px solid #85c1b8;
@@ -92,7 +125,6 @@
   border-color: #536d75;
 }
 
-.studio-empty, .studio-part { grid-row: 2; }
 .studio-empty { border: 1px dashed #8fa6ae; border-radius: 4px; }
 
 .studio-part {
@@ -113,21 +145,26 @@
 .studio-part svg { inline-size: 100%; block-size: 100%; }
 
 .studio-wiring {
-  /* Terminal rows and wire coordinates share a 280px drawing area. */
+  /* Terminal rows and wire coordinates share 280px per rail (+44px between rails). */
   grid-template-rows: 44px 64px 152px 64px;
   gap: 0;
   padding-inline: 1.25rem;
 }
+.studio-wiring.studio-rail-double {
+  grid-template-rows: 44px 64px 152px 64px 44px 64px 152px 64px;
+}
 .studio-wiring .studio-position { margin-inline: 1px; }
-.studio-wiring::before { grid-row: 3; }
-.studio-wiring :is(.studio-empty, .studio-part) { grid-row: 3; margin-inline: 1px; }
+.studio-wiring :is(.studio-empty, .studio-part) { margin-inline: 1px; }
 .studio-wires {
   grid-area: 2 / 1 / 5 / -1;
   align-self: stretch;
   inline-size: 100%;
-  block-size: 280px;
+  block-size: var(--wire-height);
   overflow: visible;
   pointer-events: none;
+}
+.studio-wiring.studio-rail-double .studio-wires {
+  grid-area: 2 / 1 / 9 / -1;
 }
 .studio-wire path { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
 .studio-wire-target { pointer-events: stroke; cursor: pointer; }
@@ -182,11 +219,50 @@
 .studio-catalog li button { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); }
 .studio-catalog button svg { inline-size: 100%; block-size: 2.6rem; }
 .studio-catalog small { display: block; color: #425b59; }
+.studio-part-actions {
+  display: grid;
+  gap: .65rem;
+  margin-block: .75rem .25rem;
+  padding: .75rem;
+  background: #e9f5f2;
+  border: 1px solid #96c7bc;
+  border-radius: 6px;
+}
+.studio-selected-title { margin: 0; display: grid; gap: .1rem; }
+.studio-selected-title small { color: #425b59; }
+.studio-open-work-btn {
+  inline-size: 100%;
+  min-block-size: 44px;
+  background: #f3f7f6;
+  color: #102e3d;
+  border: 1px solid #147a6f;
+  font-weight: 600;
+}
 .studio-materials table { inline-size: 100%; margin-block-start: .75rem; border-collapse: collapse; }
 .studio-materials caption { font-weight: 700; text-align: start; }
 .studio-materials :is(th, td) { padding: .35rem .2rem; border-block-end: 1px solid #cbd9d5; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .studio-materials :is(th, td):last-child { text-align: end; }
 .studio-materials small { display: block; font-weight: 400; color: #425b59; }
+.studio-budget-sync {
+  display: grid;
+  gap: .65rem;
+  margin-block-start: 1rem;
+  padding-block-start: .85rem;
+  border-block-start: 1px solid #cbd9d5;
+}
+.studio-budget-sync h4 { margin: 0; font-size: .95rem; }
+.studio-check { display: flex; align-items: center; gap: .5rem; min-block-size: 44px; cursor: pointer; }
+.studio-check input { inline-size: 1.15rem; block-size: 1.15rem; flex: 0 0 auto; }
+.studio-sync-hint { margin: 0; font-size: .82rem; color: #425b59; }
+.studio-sync-btn {
+  inline-size: 100%;
+  min-block-size: 44px;
+  background: #147a6f;
+  color: #fff;
+  border: 1px solid #106057;
+}
+.studio-sync-btn:disabled { background: #9db6b2; border-color: #8ba5a1; cursor: default; }
+.studio-sync-ok { margin: 0; color: #125848; font-size: .88rem; }
 .studio-wire-fields { display: grid; gap: .75rem; margin-block-start: .75rem; }
 .studio-wire-fields input { min-inline-size: 0; }
 .studio-section-error:not(:empty) { margin-block-start: .5rem; color: #792f25; }
@@ -197,7 +273,6 @@
   background: #fff1ec;
   color: #792f25;
 }
-.studio-catalog > .studio-remove { margin-block-start: .75rem; }
 .studio [aria-pressed='true'] { background: #d2eee2; box-shadow: inset 0 0 0 2px #1b6b5a; }
 .studio :is(button, .studio-cabinet):focus-visible { outline: 3px solid #e69f32; outline-offset: -3px; }
 
@@ -206,7 +281,7 @@
   .studio-catalog ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 }
 
-@container (max-width: 27rem) {
+@container (max-width: 34rem) {
   .studio-project { grid-template-columns: minmax(0, 1fr); }
 }
 
