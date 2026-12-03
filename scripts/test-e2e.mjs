@@ -7,7 +7,19 @@ let base = process.env.E2E_URL;
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
-  await page.addInitScript(() => { window.__prints = 0; window.print = () => { window.__prints += 1; }; });
+  await page.addInitScript(() => {
+    window.__prints = 0;
+    window.print = () => { window.__prints += 1; };
+    window.__openedUrls = [];
+    const originalOpen = window.open.bind(window);
+    window.open = (url, target, features) => {
+      if (typeof url === 'string' && url.startsWith('https://wa.me/')) {
+        window.__openedUrls.push({ url, target, features });
+        return {};
+      }
+      return originalOpen(url, target, features);
+    };
+  });
   await page.goto(base);
   const lessonButton = name => page.getByRole('button', { name, exact: true });
   const nav = () => page.getByRole('navigation', { name: 'Principal' });
@@ -299,10 +311,108 @@ try {
   await lessonButton('Siguiente: Mano de obra').click();
   await lessonButton('Generar presupuesto').click();
   await verifyPilotPdf(2, '350,25');
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
-  await lessonButton('Copiar mensaje para WhatsApp').click();
-  await page.getByText('Mensaje copiado. Pegalo en WhatsApp y adjuntá el PDF.', { exact: true }).waitFor();
-  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /Hola, Martín Piloto\..*Casa de Martín/);
+  await page.getByLabel('WhatsApp del cliente (opcional)').fill('11 7777-8888');
+  const [shareLinkPost, clientPhonePut] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === 'POST' && /\/api\/quotations\/\d+\/share-link$/.test(r.url())),
+    page.waitForResponse(r => r.request().method() === 'PUT' && /\/api\/clients\/\d+$/.test(r.url())),
+    lessonButton('Enviar por WhatsApp').click(),
+  ]);
+  assert.equal(shareLinkPost.status(), 200);
+  assert.equal(clientPhonePut.status(), 200);
+  await page.getByText('Abrimos WhatsApp con el mensaje y el link temporal del presupuesto.', { exact: true }).waitFor();
+  const openedWa = await page.evaluate(() => window.__openedUrls);
+  assert.equal(openedWa.length, 1);
+  assert.match(openedWa[0].url, /^https:\/\/wa\.me\/5491177778888\?text=/);
+  assert.equal(openedWa[0].target, '_blank');
+  assert.equal(openedWa[0].features, 'noopener,noreferrer');
+  const decodedWaText = decodeURIComponent(openedWa[0].url.split('text=')[1]);
+  assert.match(decodedWaText, /Hola, Martín Piloto\.[\s\S]*Casa de Martín[\s\S]*Podés verlo y descargar el PDF acá: https?:\/\/[^\s]+\/p\/[A-Za-z0-9_-]{43}\nCódigo de validación: [A-Z2-9]{6}\n[\s\S]*Gabriel Electricidad[\s\S]*11 5555-1234/);
+  const shareMatch = /(https?:\/\/[^\s]+)\/p\/([A-Za-z0-9_-]{43})\nCódigo de validación: ([A-Z2-9]{6})/.exec(decodedWaText);
+  assert.ok(shareMatch);
+  const [shareUrl, shareOrigin, shareToken, accessCode] = [
+    `${shareMatch[1]}/p/${shareMatch[2]}`,
+    shareMatch[1],
+    shareMatch[2],
+    shareMatch[3],
+  ];
+  assert.equal((await pilotApi('clients')).find(c => c.name === clientMvp)?.phone, '11 7777-8888');
+
+  // Vista pública con código de validación alfanumérico + botón Descargar PDF visible.
+  const anonContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    // Sin validar el código, el PDF directo devuelve 403.
+    assert.equal((await anonContext.request.get(`${shareOrigin}/api/share/${shareToken}/pdf`)).status(), 403);
+
+    const anonPage = await anonContext.newPage();
+    await anonPage.goto(shareUrl);
+    await anonPage.getByRole('heading', { name: 'Ingresá el código para ver el presupuesto', exact: true }).waitFor();
+    assert.equal(await anonPage.getByText(projectMvp).count(), 0);
+    assert.equal(await anonPage.getByRole('link', { name: 'Descargar PDF', exact: true }).count(), 0);
+
+    // Código incorrecto mantiene bloqueado el presupuesto.
+    await anonPage.getByLabel('Código de validación').fill('MAL999');
+    await anonPage.getByRole('button', { name: 'Ver presupuesto', exact: true }).click();
+    await anonPage.getByRole('alert').filter({ hasText: /Código incorrecto/ }).waitFor();
+
+    // Código correcto (en minúsculas y con guion) desbloquea la vista y el botón PDF visible.
+    await anonPage.getByLabel('Código de validación').fill(`${accessCode.slice(0, 3).toLowerCase()}-${accessCode.slice(3).toLowerCase()}`);
+    await anonPage.getByRole('button', { name: 'Ver presupuesto', exact: true }).click();
+
+    await anonPage.getByText('Gabriel Electricidad', { exact: true }).waitFor();
+    await anonPage.getByText(/Tel: 11 5555-1234/).waitFor();
+    await anonPage.getByText(new RegExp(clientMvp)).waitFor();
+    await anonPage.getByText(new RegExp(projectMvp)).waitFor();
+    await anonPage.getByText(cableMvp, { exact: false }).waitFor();
+    await anonPage.getByText(/válido por 20 días/i).waitFor();
+    assert.equal(await anonPage.evaluate(() => document.documentElement.scrollWidth), 390);
+
+    const publicDownloadLink = anonPage.getByRole('link', { name: 'Descargar PDF', exact: true });
+    assert.equal(await publicDownloadLink.getAttribute('href'), `/api/share/${shareToken}/pdf`);
+    const downloadStyle = await publicDownloadLink.evaluate(el => {
+      const s = getComputedStyle(el);
+      return { bg: s.backgroundColor, color: s.color };
+    });
+    assert.equal(downloadStyle.bg, 'rgb(8, 109, 100)');
+    assert.equal(downloadStyle.color, 'rgb(255, 255, 255)');
+    const [publicDownload] = await Promise.all([
+      anonPage.waitForEvent('download'),
+      publicDownloadLink.click(),
+    ]);
+    const publicPdfBytes = readFileSync(await publicDownload.path());
+    assert.equal(publicPdfBytes.subarray(0, 5).toString(), '%PDF-');
+    const publicPdfText = execFileSync('pdftotext', ['-', '-'], { input: publicPdfBytes, encoding: 'utf8' });
+    assert.ok(publicPdfText.includes('Gabriel Electricidad'));
+    assert.ok(publicPdfText.includes(`Cliente: ${clientMvp}`));
+    assert.ok(publicPdfText.includes(`Proyecto: ${projectMvp}`));
+    assert.ok(publicPdfText.includes('Total: $350,25'));
+
+    const publicPdfHeadersResp = await anonContext.request.get(`${shareOrigin}/api/share/${shareToken}/pdf`);
+    assert.equal(publicPdfHeadersResp.status(), 200);
+    assert.equal(publicPdfHeadersResp.headers()['cache-control'], 'private, no-store');
+    assert.equal(publicPdfHeadersResp.headers()['x-robots-tag'], 'noindex, nofollow');
+
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
+    await lessonButton('Copiar mensaje para WhatsApp').click();
+    await page.getByText('Mensaje copiado. Pegalo en WhatsApp para compartir el presupuesto.', { exact: true }).waitFor();
+    const copiedText = await page.evaluate(() => navigator.clipboard.readText());
+    assert.ok(copiedText.includes(shareUrl));
+    assert.ok(copiedText.includes(`Código de validación: ${accessCode}`));
+    assert.match(copiedText, /Hola, Martín Piloto\.[\s\S]*Casa de Martín[\s\S]*Gabriel Electricidad/);
+
+    // Revocar el enlace invalida tanto la vista legible como el PDF (incluso con cookie).
+    const [revokeResp] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'DELETE' && /\/api\/quotations\/\d+\/share-links$/.test(r.url())),
+      lessonButton('Revocar enlace').click(),
+    ]);
+    assert.equal(revokeResp.status(), 204);
+    await page.getByText('Enlace revocado. El link anterior dejó de funcionar.', { exact: true }).waitFor();
+    await anonPage.reload();
+    await anonPage.getByRole('heading', { name: 'Presupuesto no disponible', exact: true }).waitFor();
+    assert.equal((await anonContext.request.get(`${shareOrigin}/api/share/${shareToken}`)).status(), 404);
+    assert.equal((await anonContext.request.get(`${shareOrigin}/api/share/${shareToken}/pdf`)).status(), 404);
+  } finally {
+    await anonContext.close();
+  }
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   await page.setViewportSize({width: 1280, height: 720});
 

@@ -2,6 +2,7 @@ import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {formatPesoInput, pesoCents, pesos} from './money';
 import type {Api, Client, Work} from './Works';
 import {workStatus} from './Works';
+import {buildWhatsAppMessage, buildWhatsAppUrl, isIOSDevice, normalizeWhatsAppPhone} from './whatsapp';
 
 export type InstallerProfile = {
   business_name: string;
@@ -190,6 +191,7 @@ export function QuoteWizard({
   initialClient,
   onWorkCreated,
   onWorkUpdated,
+  onClientUpdated,
   onBackToJobs,
 }: {
   api: Api;
@@ -199,6 +201,7 @@ export function QuoteWizard({
   initialClient?: Client;
   onWorkCreated: (work: Work, client: Client) => void;
   onWorkUpdated: (work: Work) => void;
+  onClientUpdated?: (client: Client) => void;
   onBackToJobs: () => void;
 }) {
   const [work, setWork] = useState<Work | undefined>(initialWork);
@@ -207,6 +210,7 @@ export function QuoteWizard({
 
   // Step 1 state
   const [clientNameInput, setClientNameInput] = useState(initialClient?.name ?? '');
+  const [clientPhoneInput, setClientPhoneInput] = useState(initialClient?.phone ?? '');
   const [selectedClientId, setSelectedClientId] = useState(initialClient ? String(initialClient.id) : '');
   const [createdClient, setCreatedClient] = useState<Client | undefined>(initialClient);
   const [workTitle, setWorkTitle] = useState(initialWork?.name ?? '');
@@ -232,6 +236,11 @@ export function QuoteWizard({
   const [laborInput, setLaborInput] = useState('');
   const [activeQuoteId, setActiveQuoteId] = useState<number | null>(null);
   const [copyStatus, setCopyStatus] = useState<'copied' | 'manual' | ''>('');
+  const [shareLink, setShareLink] = useState<{url: string; accessCode?: string; expiresAt?: string} | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [waStatus, setWaStatus] = useState<{url: string; blocked: boolean; customScheme?: boolean} | null>(null);
+  const [waNotice, setWaNotice] = useState('');
+  const [waError, setWaError] = useState('');
   const [loading, setLoading] = useState(Boolean(initialWork));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -242,6 +251,20 @@ export function QuoteWizard({
   useEffect(() => {
     stepHeading.current?.focus();
   }, [step]);
+
+  useEffect(() => {
+    if (!initialClient) return;
+    setClient(prev => (prev?.id === initialClient.id ? {...prev, ...initialClient} : prev ?? initialClient));
+    setClientPhoneInput(prev => prev || initialClient.phone || '');
+  }, [initialClient?.id, initialClient?.name, initialClient?.phone]);
+
+  useEffect(() => {
+    setShareLink(null);
+    setWaStatus(null);
+    setWaNotice('');
+    setWaError('');
+    setCopyStatus('');
+  }, [activeQuoteId, step]);
 
   useEffect(() => {
     if (!work) return;
@@ -321,11 +344,22 @@ export function QuoteWizard({
         (createdClient && createdClient.name.toLowerCase() === trimmedClient.toLowerCase() ? createdClient : undefined) ??
         clients?.find(c => c.name.toLowerCase() === trimmedClient.toLowerCase());
 
+      const trimmedPhone = clientPhoneInput.trim();
       if (!resolvedClient) {
-        const res = await api('clients', {method: 'POST', body: JSON.stringify({name: trimmedClient})});
-        resolvedClient = {id: res.id, name: trimmedClient};
+        const res = await api('clients', {
+          method: 'POST',
+          body: JSON.stringify(trimmedPhone ? {name: trimmedClient, phone: trimmedPhone} : {name: trimmedClient}),
+        });
+        resolvedClient = {id: res.id, name: trimmedClient, phone: trimmedPhone};
         setCreatedClient(resolvedClient);
         setSelectedClientId(String(res.id));
+      } else if (trimmedPhone && trimmedPhone !== (resolvedClient.phone ?? '').trim()) {
+        await api(`clients/${resolvedClient.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({phone: trimmedPhone}),
+        });
+        resolvedClient = {...resolvedClient, phone: trimmedPhone};
+        onClientUpdated?.(resolvedClient);
       }
 
       if (!work) {
@@ -591,6 +625,7 @@ export function QuoteWizard({
     }
     setBusy(true);
     setError('');
+    setNotice('');
     setCopyStatus('');
     try {
       const {id} = await api('quotations', {
@@ -646,9 +681,100 @@ export function QuoteWizard({
 
   const activeQuote = quotes.find(q => q.id === activeQuoteId) ?? quotes[0];
   const displayClientName = activeQuote?.client_name || client?.name || clientNameInput || 'Cliente';
-  const whatsappMessage = activeQuote
-    ? `Hola${displayClientName !== 'Cliente' ? `, ${displayClientName}` : ''}. Te adjunto el presupuesto para ${activeQuote.project_name}${activeQuote.total_cents !== undefined ? ` (${pesos.format(activeQuote.total_cents / 100)})` : ''}. Cualquier duda, avisame.`
-    : '';
+  const issuerName = (activeQuote?.issuer_name || profile.business_name || '').trim();
+  const issuerPhone = (activeQuote?.issuer_phone || profile.phone || '').trim();
+  const buildQuoteMessage = (pdfUrl?: string, accessCode?: string) =>
+    activeQuote
+      ? buildWhatsAppMessage({
+          clientName: displayClientName,
+          projectName: activeQuote.project_name,
+          totalCents: activeQuote.total_cents,
+          issuerName,
+          issuerPhone,
+          pdfUrl,
+          accessCode,
+        })
+      : '';
+  const whatsappMessage = buildQuoteMessage(shareLink?.url, shareLink?.accessCode);
+
+  async function ensureShareLink() {
+    if (!activeQuote) return null;
+    if (shareLink) return shareLink;
+    const res = await api(`quotations/${activeQuote.id}/share-link`, {method: 'POST'});
+    const url = (res?.url && String(res.url).trim()) || `${window.location.origin}${String(res?.path ?? '')}`;
+    const next = {
+      url,
+      accessCode: typeof res?.access_code === 'string' ? res.access_code : undefined,
+      expiresAt: typeof res?.expires_at === 'string' ? res.expires_at : undefined,
+    };
+    setShareLink(next);
+    return next;
+  }
+
+  async function sendWhatsApp() {
+    if (!activeQuote || shareBusy) return;
+    const normalized = normalizeWhatsAppPhone(clientPhoneInput);
+    if (!normalized.ok) {
+      setWaError(normalized.error);
+      setWaStatus(null);
+      setWaNotice('');
+      return;
+    }
+    setWaError('');
+    setWaNotice('');
+
+    let activeLink = shareLink;
+    if (!activeLink) {
+      setShareBusy(true);
+      try {
+        activeLink = await ensureShareLink();
+      } catch {
+        setWaError('No pudimos generar el enlace temporal al PDF. Volvé a intentar.');
+        return;
+      } finally {
+        setShareBusy(false);
+      }
+    }
+    if (!activeLink) return;
+
+    const message = buildQuoteMessage(activeLink.url, activeLink.accessCode);
+    const url = buildWhatsAppUrl(message, normalized.digits, {ios: isIOSDevice()});
+    if (url.startsWith('whatsapp://')) {
+      window.location.assign(url);
+      setWaStatus({url, blocked: false, customScheme: true});
+    } else {
+      const opened = window.open(url, '_blank', 'noopener,noreferrer');
+      setWaStatus({url, blocked: !opened});
+    }
+
+    const trimmedPhone = clientPhoneInput.trim();
+    if (client && trimmedPhone !== (client.phone ?? '').trim()) {
+      const updatedClient = {...client, phone: trimmedPhone};
+      setClient(updatedClient);
+      onClientUpdated?.(updatedClient);
+      void api(`clients/${client.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({phone: trimmedPhone}),
+      }).catch(() => {});
+    }
+  }
+
+  async function revokeShareLink() {
+    if (!activeQuote || shareBusy) return;
+    setShareBusy(true);
+    setWaError('');
+    try {
+      await api(`quotations/${activeQuote.id}/share-links`, {method: 'DELETE'});
+      setShareLink(null);
+      setWaStatus(null);
+      setCopyStatus('');
+      setWaNotice('Enlace revocado. El link anterior dejó de funcionar.');
+    } catch {
+      setWaError('No pudimos revocar el enlace. Volvé a intentar.');
+    } finally {
+      setShareBusy(false);
+    }
+  }
 
   async function copyWhatsApp() {
     if (!whatsappMessage) return;
@@ -711,7 +837,12 @@ export function QuoteWizard({
                     const id = event.target.value;
                     setSelectedClientId(id);
                     const found = clients.find(c => String(c.id) === id);
-                    if (found) setClientNameInput(found.name);
+                    if (found) {
+                      setClientNameInput(found.name);
+                      setClientPhoneInput(found.phone ?? '');
+                    } else {
+                      setClientPhoneInput('');
+                    }
                   }}
                 >
                   <option value="">Nuevo cliente…</option>
@@ -732,6 +863,16 @@ export function QuoteWizard({
                 setClientNameInput(event.target.value);
                 setSelectedClientId('');
               }}
+            />
+
+            <label htmlFor="wizard-client-phone">WhatsApp / teléfono del cliente (opcional)</label>
+            <input
+              id="wizard-client-phone"
+              type="tel"
+              placeholder="Ej. 11 5555-1234"
+              readOnly={busy}
+              value={clientPhoneInput}
+              onChange={event => setClientPhoneInput(event.target.value)}
             />
 
             <label htmlFor="wizard-work-title">¿Qué trabajo vas a hacer?</label>
@@ -958,7 +1099,7 @@ export function QuoteWizard({
             )}
           </section>
 
-          <button type="button" className="btn-cta" disabled={busy} onClick={() => { setError(''); setStep(3); }}>
+          <button type="button" className="btn-cta" disabled={busy} onClick={() => { setError(''); setNotice(''); setStep(3); }}>
             Siguiente: Mano de obra
           </button>
         </div>
@@ -1066,11 +1207,91 @@ export function QuoteWizard({
           </div>
 
           <div className="guided-stack">
-            <button type="button" className="btn-wa" onClick={() => void copyWhatsApp()}>
+            <div className="card work-form">
+              <label htmlFor="wizard-wa-phone">WhatsApp del cliente (opcional)</label>
+              <input
+                id="wizard-wa-phone"
+                type="tel"
+                placeholder="Ej. 11 5555-1234"
+                aria-describedby="wizard-wa-phone-help"
+                value={clientPhoneInput}
+                onChange={event => {
+                  setClientPhoneInput(event.target.value);
+                  setWaError('');
+                }}
+              />
+              <p id="wizard-wa-phone-help" className="muted-copy" style={{margin: 0}}>
+                Si lo dejás vacío, elegís el contacto al abrir WhatsApp.
+              </p>
+              {waError && <p role="alert" className="error">{waError}</p>}
+            </div>
+
+            <button type="button" className="btn-wa" disabled={shareBusy} onClick={() => void sendWhatsApp()}>
+              {shareBusy ? 'Generando enlace…' : 'Enviar por WhatsApp'}
+            </button>
+
+            {waStatus && (
+              <div role="status" className="notice-pill">
+                {waStatus.blocked ? (
+                  <>
+                    Generamos el link temporal del presupuesto. Si WhatsApp no se abrió automáticamente,{' '}
+                    <a href={waStatus.url} target="_blank" rel="noopener noreferrer">abrí WhatsApp acá</a>.
+                  </>
+                ) : waStatus.customScheme ? (
+                  <>
+                    Abrimos WhatsApp con el mensaje y el link temporal del presupuesto. Si no se abrió,{' '}
+                    <a href={waStatus.url}>abrí WhatsApp acá</a>.
+                  </>
+                ) : (
+                  'Abrimos WhatsApp con el mensaje y el link temporal del presupuesto.'
+                )}
+              </div>
+            )}
+
+            {waNotice && <p role="status" className="notice-pill">{waNotice}</p>}
+
+            {shareLink && (
+              <div className="card work-form">
+                <strong>Enlace temporal del presupuesto activo</strong>
+                <p className="muted-copy" style={{margin: 0, overflowWrap: 'anywhere'}}>
+                  <a href={shareLink.url} target="_blank" rel="noopener noreferrer">{shareLink.url}</a>
+                </p>
+                {shareLink.accessCode && (
+                  <p style={{margin: 0}}>
+                    Código de validación: <span className="share-code-badge">{shareLink.accessCode}</span>
+                  </p>
+                )}
+                {shareLink.expiresAt && (
+                  <p className="muted-copy" style={{margin: 0}}>
+                    Válido hasta {new Date(shareLink.expiresAt).toLocaleDateString('es-AR')}.
+                  </p>
+                )}
+                <div className="work-actions">
+                  <button type="button" className="work-secondary btn-compact" disabled={shareBusy} onClick={() => void revokeShareLink()}>
+                    Revocar enlace
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="row-2">
+              <a
+                className="work-download btn-full"
+                href={`/api/quotations/${activeQuote.id}/pdf`}
+                download
+              >
+                Descargar PDF
+              </a>
+              <button type="button" className="work-secondary" onClick={() => setStep(2)}>
+                Editar ítems
+              </button>
+            </div>
+
+            <button type="button" className="work-secondary" disabled={shareBusy} onClick={() => void copyWhatsApp()}>
               Copiar mensaje para WhatsApp
             </button>
             {copyStatus === 'copied' && (
-              <p role="status" className="notice-pill">Mensaje copiado. Pegalo en WhatsApp y adjuntá el PDF.</p>
+              <p role="status" className="notice-pill">Mensaje copiado. Pegalo en WhatsApp para compartir el presupuesto.</p>
             )}
             {copyStatus === 'manual' && (
               <div className="card work-form">
@@ -1079,14 +1300,7 @@ export function QuoteWizard({
                 <textarea id="wizard-wa-text" readOnly rows={3} value={whatsappMessage} />
               </div>
             )}
-            <div className="row-2">
-              <a className="work-download btn-full" href={`/api/quotations/${activeQuote.id}/pdf`} download>
-                Descargar PDF
-              </a>
-              <button type="button" className="work-secondary" onClick={() => setStep(2)}>
-                Editar ítems
-              </button>
-            </div>
+
             <button type="button" className="btn-soft" onClick={onBackToJobs}>
               Volver a Trabajos
             </button>

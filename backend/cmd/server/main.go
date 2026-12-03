@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -88,6 +90,7 @@ func main() {
 		http.SetCookie(w, &http.Cookie{Name: "session", Value: token, Path: "/", HttpOnly: true, Secure: os.Getenv("SESSION_SECURE") == "true", SameSite: http.SameSiteStrictMode, MaxAge: 86400})
 		w.WriteHeader(204)
 	})
+	registerQuotationSharePublic(r, shareDB{db})
 	r.Group(func(r chi.Router) {
 		r.Use(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +121,7 @@ func main() {
 		registerUnifilar(r, unifilarDB{db})
 		registerSchemes(r, db)
 		registerQuotations(r, db)
+		registerQuotationSharePrivate(r, shareDB{db}, os.Getenv("PUBLIC_BASE_URL"))
 		registerProfileAndBoards(r, profileBoardDB{db})
 		r.Get("/api/me", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -252,33 +256,16 @@ func registerResources(r chi.Router, db *pgxpool.Pool) {
 func registerQuotations(r chi.Router, db *pgxpool.Pool) {
 	r.Get("/api/quotations/{id}/pdf", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
-		if err != nil {
+		if err != nil || id <= 0 {
 			http.Error(w, "invalid id", 400)
 			return
 		}
-		var data quotationPDFData
-		data.ID = id
-		err = db.QueryRow(r.Context(), `SELECT project_name,version,labor_cents,created_at,client_name,issuer_name,issuer_phone,validity_days FROM quotations WHERE id=$1`, id).
-			Scan(&data.ProjectName, &data.Version, &data.LaborCents, &data.CreatedAt, &data.ClientName, &data.IssuerName, &data.IssuerPhone, &data.ValidityDays)
-		if err != nil {
+		data, err := loadQuotationPDFData(r.Context(), db, id)
+		if errors.Is(err, pgx.ErrNoRows) {
 			http.NotFound(w, r)
 			return
 		}
-		rows, err := db.Query(r.Context(), `SELECT name,unit,quantity::text,price_cents,total_cents FROM quotation_items WHERE quotation_id=$1 ORDER BY id`, id)
 		if err != nil {
-			http.Error(w, "database error", 500)
-			return
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var item quotationPDFItem
-			if rows.Scan(&item.Name, &item.Unit, &item.Quantity, &item.PriceCents, &item.TotalCents) != nil {
-				http.Error(w, "database error", 500)
-				return
-			}
-			data.Items = append(data.Items, item)
-		}
-		if rows.Err() != nil {
 			http.Error(w, "database error", 500)
 			return
 		}

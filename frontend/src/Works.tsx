@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 
 export type Api = (path: string, options?: RequestInit) => Promise<any>;
-export type Client = {id: number; name: string};
+export type Client = {id: number; name: string; phone?: string};
 export type Work = {id: number; name: string; client_id: number; status: string; created_at?: string};
 
 export function workStatus(status: string) {

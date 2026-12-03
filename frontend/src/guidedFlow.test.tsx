@@ -19,6 +19,8 @@ describe('Flujo guiado de 4 pasos y 3 pestañas', () => {
     const projectMaterials: any[] = [];
     const quotations: any[] = [];
     const boards: Record<number, any> = {};
+    let shareLinkCounter = 0;
+    const revokedQuotationIds: number[] = [];
     let profile = {business_name: 'Gabriel Electricidad', phone: '11 5555-1234', validity_days: 15};
     let nextId = 1;
 
@@ -38,6 +40,13 @@ describe('Flujo guiado de 4 pasos y 3 pestañas', () => {
           return okJson({id: item.id});
         }
         return okJson([...clients]);
+      }
+      const clientMatch = /^\/api\/clients\/(\d+)$/.exec(path);
+      if (clientMatch && method === 'PUT') {
+        const id = Number(clientMatch[1]);
+        const idx = clients.findIndex(c => c.id === id);
+        if (idx >= 0) clients[idx] = {...clients[idx], ...body};
+        return okJson({id});
       }
       if (path === '/api/projects') {
         if (method === 'POST') {
@@ -95,6 +104,23 @@ describe('Flujo guiado de 4 pasos y 3 pestañas', () => {
         }
         return okJson([...quotations]);
       }
+      const shareCreateMatch = /^\/api\/quotations\/(\d+)\/share-link$/.exec(path);
+      if (shareCreateMatch && method === 'POST') {
+        shareLinkCounter += 1;
+        const tok = `tok-${shareCreateMatch[1]}-${shareLinkCounter}`;
+        return okJson({
+          path: `/p/${tok}`,
+          pdf_path: `/api/share/${tok}/pdf`,
+          url: '',
+          access_code: 'K7M9P2',
+          expires_at: '2026-12-18T12:00:00Z',
+        });
+      }
+      const shareRevokeMatch = /^\/api\/quotations\/(\d+)\/share-links$/.exec(path);
+      if (shareRevokeMatch && method === 'DELETE') {
+        revokedQuotationIds.push(Number(shareRevokeMatch[1]));
+        return {ok: true, status: 204, json: async () => null};
+      }
       const boardMatch = /^\/api\/projects\/(\d+)\/board-design$/.exec(path);
       if (boardMatch) {
         const pid = Number(boardMatch[1]);
@@ -135,12 +161,66 @@ describe('Flujo guiado de 4 pasos y 3 pestañas', () => {
     await user.type(screen.getByLabelText('Mano de obra (pesos)'), '65.000');
     await user.click(screen.getByRole('button', {name: 'Generar presupuesto'}));
 
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => ({} as Window));
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
     await screen.findByRole('heading', {name: 'Así lo recibe Martín'});
     expect(screen.getByText('Gabriel Electricidad')).toBeTruthy();
     expect(screen.getByText(/Tel: 11 5555-1234/)).toBeTruthy();
     expect(screen.getByText(/válido por 15 días/i)).toBeTruthy();
     expect(screen.getByRole('link', {name: 'Descargar PDF'}).getAttribute('href')).toMatch(/^\/api\/quotations\/\d+\/pdf$/);
+    expect(screen.getByRole('button', {name: 'Enviar por WhatsApp'})).toBeTruthy();
     expect(screen.getByRole('button', {name: 'Copiar mensaje para WhatsApp'})).toBeTruthy();
+
+    // Sin teléfono cargado: genera el link temporal y abre wa.me sin número (sin descarga local automática).
+    await user.click(screen.getByRole('button', {name: 'Enviar por WhatsApp'}));
+    await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(1));
+    expect(anchorClickSpy).not.toHaveBeenCalled();
+    const [urlSinTelefono, targetSinTelefono, featuresSinTelefono] = openSpy.mock.calls[0];
+    expect(String(urlSinTelefono)).toMatch(/^https:\/\/wa\.me\/\?text=/);
+    const decodedSinTelefono = decodeURIComponent(String(urlSinTelefono).split('text=')[1]);
+    expect(decodedSinTelefono).toContain('Hola, Martín.');
+    expect(decodedSinTelefono).toContain('Cambio de tablero cocina');
+    expect(decodedSinTelefono).toContain('Gabriel Electricidad');
+    expect(decodedSinTelefono).toContain('11 5555-1234');
+    expect(decodedSinTelefono).toMatch(/\/p\/tok-\d+-1(?:\s|$)/);
+    expect(decodedSinTelefono).toContain('Código de validación: K7M9P2');
+    expect(targetSinTelefono).toBe('_blank');
+    expect(featuresSinTelefono).toBe('noopener,noreferrer');
+    expect(await screen.findByRole('status')).toHaveProperty('textContent', expect.stringMatching(/WhatsApp.*link/i));
+    expect(screen.getByText(/K7M9P2/)).toBeTruthy();
+    expect(screen.getByRole('button', {name: 'Revocar enlace'})).toBeTruthy();
+
+    // Teléfono inválido: muestra error y no abre WhatsApp.
+    const waPhoneInput = screen.getByLabelText('WhatsApp del cliente (opcional)');
+    await user.type(waPhoneInput, '123');
+    await user.click(screen.getByRole('button', {name: 'Enviar por WhatsApp'}));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringMatching(/número de WhatsApp válido/i));
+    expect(openSpy).toHaveBeenCalledTimes(1);
+
+    // Con teléfono válido: reutiliza el link vigente, abre wa.me con número normalizado y guarda el teléfono.
+    await user.clear(waPhoneInput);
+    await user.type(waPhoneInput, '11 6666-7777');
+    await user.click(screen.getByRole('button', {name: 'Enviar por WhatsApp'}));
+    await waitFor(() => expect(openSpy).toHaveBeenCalledTimes(2));
+    expect(String(openSpy.mock.calls[1][0])).toMatch(/^https:\/\/wa\.me\/5491166667777\?text=/);
+    expect(decodeURIComponent(String(openSpy.mock.calls[1][0]).split('text=')[1])).toMatch(/\/p\/tok-\d+-1(?:\s|$)/);
+    await waitFor(() => expect(clients[0]?.phone).toBe('11 6666-7777'));
+
+    // Si el navegador bloquea la ventana emergente, ofrece un enlace directo de respaldo.
+    openSpy.mockReturnValueOnce(null);
+    await user.click(screen.getByRole('button', {name: 'Enviar por WhatsApp'}));
+    const fallbackLink = await screen.findByRole('link', {name: 'abrí WhatsApp acá'});
+    expect(fallbackLink.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/5491166667777\?text=/);
+    expect(fallbackLink.getAttribute('target')).toBe('_blank');
+
+    // Revocar enlace llama a DELETE y limpia el link activo.
+    await user.click(screen.getByRole('button', {name: 'Revocar enlace'}));
+    await waitFor(() => expect(revokedQuotationIds).toHaveLength(1));
+    expect(screen.queryByRole('button', {name: 'Revocar enlace'})).toBeNull();
+
+    openSpy.mockRestore();
+    anchorClickSpy.mockRestore();
   });
 
   it('guarda Mis datos en /api/profile y da acceso discreto al Modo avanzado', async () => {

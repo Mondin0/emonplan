@@ -20,6 +20,7 @@ services:
       OWNER_EMAIL: ${OWNER_EMAIL:?Run make setup first}
       OWNER_PASSWORD: ${OWNER_PASSWORD:?Run make setup first}
       SESSION_SECURE: "false"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
     depends_on:
       db:
         condition: service_healthy
