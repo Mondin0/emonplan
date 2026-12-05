@@ -106,4 +106,48 @@ describe('Vista pública de presupuesto compartido (/p/:token)', () => {
     expect(screen.getByText(/venció o fue revocado/i)).toBeTruthy();
     expect(screen.queryByRole('link', {name: 'Descargar PDF'})).toBeNull();
   });
+
+  it('usa Cuenta Propia como emisor por defecto cuando issuer_name está vacío', async () => {
+    const token = 'tokenSinEmisor12345678901234567890123456789';
+    window.history.replaceState({}, '', `/p/${token}`);
+    const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
+      if (path === `/api/share/${token}` && (!options?.method || options.method === 'GET')) {
+        return {ok: true, status: 200, json: async () => ({requires_code: true, issuer_name: ''})};
+      }
+      if (path === `/api/share/${token}/unlock` && options?.method === 'POST') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            version: 1,
+            created_at: '2026-12-04T12:00:00Z',
+            issuer_name: '',
+            issuer_phone: '',
+            client_name: 'Ana',
+            project_name: 'Reparación general',
+            validity_days: 15,
+            labor_cents: 1500000,
+            total_cents: 1500000,
+            pdf_path: `/api/share/${token}/pdf`,
+            items: [],
+          }),
+        };
+      }
+      throw new Error(`unexpected fetch: ${path}`);
+    });
+    vi.stubGlobal('fetch', fetcher);
+    const user = userEvent.setup();
+
+    render(<App />);
+
+    expect(await screen.findByText('Cuenta Propia')).toBeTruthy();
+    expect(screen.queryByText(/EmonPlan/i)).toBeNull();
+
+    await user.type(screen.getByLabelText('Código de validación'), 'ABC123');
+    await user.click(screen.getByRole('button', {name: 'Ver presupuesto'}));
+
+    expect(await screen.findByText(/Reparación general/)).toBeTruthy();
+    expect(screen.getByText('Cuenta Propia')).toBeTruthy();
+    expect(screen.queryByText(/EmonPlan/i)).toBeNull();
+  });
 });

@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import {App} from './main';
 import {buildBoardPdfBytes, buildBoardSvg, slugifyBoardName} from './studioExport';
 
-const draftKey = 'emonplan.studio.v1';
+const draftKey = 'cuentapropia.studio.v1';
 const slot = (position: number, occupancy = 'libre') =>
   screen.getByRole('button', {name: `Posición ${position}: ${occupancy}`});
 const button = (name: string | RegExp) => screen.getByRole('button', {name});
@@ -1119,6 +1119,30 @@ it('SP2-UX-01 genera PNG y PDF profesional sin tachar bornes, sin doble encabeza
   // 18 módulos usa A4 apaisado (841.89 x 595.28) para legibilidad.
   expect(pdfLatin1).toContain('/MediaBox [0 0 841.89 595.28]');
   expect(pdfLatin1).toContain('P\xe1gina 1 / 1');
+
+  const defaultBrandPdfBytes = buildBoardPdfBytes(
+    {...sampleData, installerName: undefined, installerPhone: undefined},
+    new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+    1800,
+    420,
+  );
+  const defaultBrandLatin1 = new TextDecoder('latin1').decode(defaultBrandPdfBytes);
+  expect(defaultBrandLatin1).toContain('CUENTA PROPIA \xb7 FICHA T\xc9CNICA DE TABLERO DIN');
+  expect(defaultBrandLatin1).not.toContain('EMONPLAN');
+});
+
+it('migra borradores guardados previamente bajo emonplan.studio.v1 a cuentapropia.studio.v1', async () => {
+  localStorage.setItem('emonplan.studio.v1', JSON.stringify({
+    name: 'Tablero migrado',
+    supply: 'monofasico',
+    cabinet: 12,
+    components: [{id: 1, kind: 'breaker', position: 1, spec: '20A'}],
+    segments: [],
+  }));
+  await openStudio();
+  expect((screen.getByLabelText('Nombre del proyecto') as HTMLInputElement).value).toBe('Tablero migrado');
+  expect(localStorage.getItem(draftKey)).toContain('Tablero migrado');
+  expect(localStorage.getItem('emonplan.studio.v1')).toBeNull();
 });
 
 it('SP2-UX-02 usa tiradores accesibles con flechas ↕/↔, limpia waypoints en cambio 24→18, preserva canal inter-riel y avisa al resetear', async () => {

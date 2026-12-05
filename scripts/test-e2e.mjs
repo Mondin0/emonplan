@@ -557,7 +557,7 @@ try {
 
   // Datos de ejemplo (U1-U6): carga repetible dentro de la base del entorno aislado.
   const sql = input => execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'exec', '-T', 'db',
-    'psql', '-At', '-v', 'ON_ERROR_STOP=1', '-U', 'emonplan', '-d', 'emonplan'],
+    'psql', '-At', '-v', 'ON_ERROR_STOP=1', '-U', 'cuentapropia', '-d', 'cuentapropia'],
     { input, encoding: 'utf8' }).trim();
   assert.equal(sql("SELECT to_regclass('example_seeds') IS NOT NULL"), 't', 'Las migraciones deben preparar el registro de seeds');
   // Exercise the upgrade from the original name-only registry without touching the installed schema.
@@ -847,7 +847,10 @@ try {
   });
   assert.equal(preExistingLineResp.status(), 200);
 
-  await page.evaluate(() => localStorage.removeItem('emonplan.studio.v1'));
+  await page.evaluate(() => {
+    localStorage.removeItem('cuentapropia.studio.v1');
+    localStorage.removeItem('emonplan.studio.v1');
+  });
   await openStudioDesktop();
   const cabinetSelect = page.getByLabel('Tamaño de gabinete', { exact: true });
   await cabinetSelect.selectOption('24');

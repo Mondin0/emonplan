@@ -7,7 +7,7 @@ for arg in "$@"; do
     --strict) strict=1 ;;
     -h|--help)
       printf 'Uso: sh scripts/doctor.sh [--strict]\n'
-      printf 'Verifica en solo lectura el entorno local y la salud de EmonPlan.\n'
+      printf 'Verifica en solo lectura el entorno local y la salud de Cuenta Propia.\n'
       printf 'Con --strict devuelve código != 0 si falta cualquier herramienta de tests/E2E.\n'
       exit 0
       ;;
@@ -67,8 +67,8 @@ env_ok=0
 missing_dev=0
 runtime_fail=0
 
-printf 'EmonPlan Doctor (solo lectura)\n'
-printf '==============================\n\n'
+printf 'Cuenta Propia Doctor (solo lectura)\n'
+printf '===================================\n\n'
 
 printf '1. Entorno y prerequisitos\n'
 if command -v docker >/dev/null 2>&1; then
@@ -223,7 +223,7 @@ EOF
       for f in "$root"/backend/migrations/*.sql; do
         if [ -f "$f" ]; then total_migrations=$((total_migrations + 1)); fi
       done
-      applied=$(docker compose exec -T db psql -At -U emonplan -d emonplan -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || true)
+      applied=$(docker compose exec -T db psql -At -U cuentapropia -d cuentapropia -c "SELECT count(*) FROM schema_migrations" 2>/dev/null || true)
       case "$applied" in
         ''|*[!0-9]*)
           warn_line 'migraciones DB' 'no se pudo consultar schema_migrations'

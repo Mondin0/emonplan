@@ -1,4 +1,6 @@
-# EmonPlan — Roadmap de producto y modelo de negocio
+# Cuenta Propia — Roadmap de producto y modelo de negocio
+
+*De ahora en más, trabajá por cuenta propia.*
 
 Documento vivo con la propuesta de valor central, las próximas etapas del producto y las vías de monetización.
 
@@ -41,16 +43,16 @@ Estado actual: monolito Go + PostgreSQL + React mobile-first, single-tenant loca
 ## 3. Modelo de negocio
 
 ### Fase 1 — SaaS Freemium (adquisición orgánica por WhatsApp)
-- **Plan Gratis (siempre):** uso básico gratuito (p. ej. hasta 5 presupuestos/mes o ilimitados) con marca discreta *"Hecho con EmonPlan"* al pie del PDF y de `/p/<token>`. Cada presupuesto enviado funciona como canal de adquisición viral.
+- **Plan Gratis (siempre):** uso básico gratuito (p. ej. hasta 5 presupuestos/mes o ilimitados) con marca discreta *"Hecho con Cuenta Propia"* al pie del PDF y de `/p/<token>`. Cada presupuesto enviado funciona como canal de adquisición viral.
 - **Plan Pro (electricista independiente, ~USD 5–10/mes en ARS por Mercado Pago o anual con descuento):**
-  - Sin marca de EmonPlan + logo propio.
+  - Sin marca de Cuenta Propia + logo propio.
   - Presupuestos, plantillas y clientes ilimitados.
   - Actualización masiva de precios, lista de compras a proveedores y control de señas/cobros.
   - Anexo visual de tablero DIN / planos en el presupuesto.
 - **Plan Cuadrilla / Empresa chica (~USD 20–30/mes):** 3–5 usuarios compartiendo catálogo de precios y obras.
 
 ### Fase 2 — B2B2C (con masa crítica de electricistas activos)
-- **Casas de electricidad y distribuidoras:** catálogos de precios actualizados en tiempo real dentro de EmonPlan y recepción directa de pedidos de materiales desde la app.
+- **Casas de electricidad y distribuidoras:** catálogos de precios actualizados en tiempo real dentro de Cuenta Propia y recepción directa de pedidos de materiales desde la app.
 - **Escuelas y cursos de oficios:** licencias educativas sobre los módulos de **Capacitación** y **Studio** para formar alumnos directamente en la plataforma.
 
 ## 4. Validación inmediata antes de la Etapa 1

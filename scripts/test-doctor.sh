@@ -34,7 +34,7 @@ make_stub curl '
   if printf "%s" "$url" | grep -q "/api/health"; then
     printf "ok"
   else
-    printf "<html>EmonPlan</html>"
+    printf "<html>Cuenta Propia</html>"
   fi
 '
 make_stub docker '
@@ -70,6 +70,7 @@ EOF
 
 # Caso 1: entorno completo, stack sano y cero fuga de secretos.
 out1=$(PATH="$tmp/bin:/usr/bin:/bin" PLAYWRIGHT_BROWSERS_PATH="$tmp/pw" sh "$tmp/scripts/doctor.sh" 2>&1)
+printf '%s\n' "$out1" | grep -q 'Cuenta Propia Doctor'
 printf '%s\n' "$out1" | grep -q '\[OK\].*docker'
 printf '%s\n' "$out1" | grep -q '\[OK\].*go'
 printf '%s\n' "$out1" | grep -q '\[OK\].*Playwright Chromium'

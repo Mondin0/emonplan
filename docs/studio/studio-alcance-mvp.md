@@ -1,8 +1,8 @@
-# STUDIO de EmonPlan · Alcance del MVP
+# STUDIO de Cuenta Propia · Alcance del MVP
 
 **Borrador para revisión**
 
-STUDIO será un módulo interno de EmonPlan. Permitirá que un instalador represente un tablero eléctrico de 12 módulos DIN, dibuje sus conexiones y consulte una lista de materiales para preparar un presupuesto.
+STUDIO será un módulo interno de Cuenta Propia. Permitirá que un instalador represente un tablero eléctrico de 12 módulos DIN, dibuje sus conexiones y consulte una lista de materiales para preparar un presupuesto.
 
 ## Alcance del MVP
 

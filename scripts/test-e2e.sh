@@ -3,7 +3,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 docker info >/dev/null
-export COMPOSE_PROJECT_NAME="emonplan-e2e-$(openssl rand -hex 12)"
+export COMPOSE_PROJECT_NAME="cuentapropia-e2e-$(openssl rand -hex 12)"
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export OWNER_EMAIL="e2e@example.invalid"
 export OWNER_PASSWORD="$(openssl rand -hex 24)"

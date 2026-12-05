@@ -62,6 +62,15 @@ const currentClient = clients?.find(client => client.id === currentWork?.client_
 useEffect(() => {
   if (focusPageHeading) workHeading.current?.focus();
 }, [page, focusPageHeading, user]);
+useEffect(() => {
+  if (typeof document === 'undefined') return;
+  if (!user) {
+    document.title = 'Cuenta Propia';
+    return;
+  }
+  const heading = page === 'Trabajo' ? (currentWork?.name || 'Trabajo') : page === 'Trabajos' ? 'Tus trabajos' : page;
+  document.title = `${heading} · Cuenta Propia`;
+}, [user, page, currentWork?.name]);
 
 function navigate(destination:string) {
   const resolved = pageAliases[destination] ?? destination;
@@ -153,9 +162,9 @@ useEffect(() => {
 async function login(e:React.FormEvent<HTMLFormElement>){e.preventDefault();const data=new FormData(e.currentTarget);try{await api('login',{method:'POST',body:JSON.stringify(Object.fromEntries(data))});setUser(true);setError('')}catch(e){setError(String(e))}}
 async function save(e:React.FormEvent){e.preventDefault();try{const body=Object.fromEntries(section.fields.map(([key,,type])=>[key,type==='number'?Number(form[key]):form[key]??(key==='status'?'pendiente':'')]));if(page==='Presupuestos') body.labor_cents=pesoCents(form.labor_cents);await api(section.path+(edit!==null?'/'+edit:''),{method:edit!==null?'PUT':'POST',body:JSON.stringify(body)});setForm({});setEdit(null);await load()}catch(e){setError(String(e))}}
 async function remove(id:number){if(!window.confirm('¿Eliminar este registro?'))return;try{await api(section.path+'/'+id,{method:'DELETE'});await load()}catch(e){setError(String(e))}}
-if(!user)return <main className="login"><h1>⚡ EmonPlan</h1><p>Presupuestos y tableros para electricistas</p><form onSubmit={login}><label>Usuario<input name="email" type="email" autoComplete="username" spellCheck={false} required/></label><label>Contraseña<input name="password" type="password" autoComplete="current-password" required/></label><button className="btn-cta">Ingresar</button></form>{error&&<p role="alert" className="error">{error}</p>}</main>;
-return <div className="layout"><aside><h1>⚡ EmonPlan</h1><nav aria-label="Principal">{primaryNav.map(item=><button key={item} className={currentPrimary===item?'active':''} aria-current={currentPrimary===item?'page':undefined} onClick={()=>navigate(item)}><NavIcon item={item}/><span>{item}</span></button>)}</nav><button className="desktop-logout" onClick={logout}>Cerrar sesión</button></aside><main className={page==='Studio avanzado'?'main-wide':undefined}><header>
-<p>{page==='Capacitación'?'EMONPLAN / CAPACITACIÓN':'EMONPLAN'}</p>
+if(!user)return <main className="login"><h1>Cuenta Propia</h1><p className="brand-slogan">De ahora en más, trabajá por cuenta propia</p><form onSubmit={login}><label>Usuario<input name="email" type="email" autoComplete="username" spellCheck={false} required/></label><label>Contraseña<input name="password" type="password" autoComplete="current-password" required/></label><button className="btn-cta">Ingresar</button></form>{error&&<p role="alert" className="error">{error}</p>}</main>;
+return <div className="layout"><aside><div className="brand-block"><h1>Cuenta Propia</h1><p className="brand-slogan">De ahora en más, trabajá por cuenta propia</p></div><nav aria-label="Principal">{primaryNav.map(item=><button key={item} className={currentPrimary===item?'active':''} aria-current={currentPrimary===item?'page':undefined} onClick={()=>navigate(item)}><NavIcon item={item}/><span>{item}</span></button>)}</nav><button className="desktop-logout" onClick={logout}>Cerrar sesión</button></aside><main className={page==='Studio avanzado'?'main-wide':undefined}><header>
+<p>{page==='Capacitación'?'CUENTA PROPIA / CAPACITACIÓN':'CUENTA PROPIA'}</p>
 <h2 ref={workHeading} tabIndex={focusPageHeading?-1:undefined}>{page==='Trabajo'?currentWork?.name:page==='Trabajos'?'Tus trabajos':page}</h2>
 </header>
 {referenceIssue&&usesReferences&&<div className="work-actions">

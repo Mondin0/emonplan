@@ -125,7 +125,7 @@ func renderQuotationPDF(w io.Writer, q quotationPDFData) error {
 
 	issuer := strings.TrimSpace(q.IssuerName)
 	if issuer == "" {
-		issuer = "EmonPlan"
+		issuer = "Cuenta Propia"
 	}
 	validity := q.ValidityDays
 	if validity <= 0 {

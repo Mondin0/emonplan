@@ -1,4 +1,4 @@
-module emonplan/backend
+module cuentapropia/backend
 
 go 1.24
 

@@ -1,4 +1,6 @@
-# EmonPlan
+# Cuenta Propia
+
+*De ahora en más, trabajá por cuenta propia.*
 
 Aplicación local para gestionar clientes, obras, circuitos, materiales y presupuestos en ARS. Go y PostgreSQL sirven la API; React representa unifilares a partir del modelo eléctrico persistido.
 
@@ -6,7 +8,7 @@ Aplicación local para gestionar clientes, obras, circuitos, materiales y presup
 
 Requiere Docker Engine y Docker Compose v2 reciente (soporte de `!reset`).
 
-Para iniciar la aplicación desde la raíz del proyecto, ejecutá `./levantar.sh`. Para apagarla y borrar su instalación local desde cero, ejecutá `./limpiar.sh` y escribí `BORRAR` cuando lo solicite. Esto elimina todos los datos y las credenciales de EmonPlan; el código del proyecto se conserva.
+Para iniciar la aplicación desde la raíz del proyecto, ejecutá `./levantar.sh`. Para apagarla y borrar su instalación local desde cero, ejecutá `./limpiar.sh` y escribí `BORRAR` cuando lo solicite. Esto elimina todos los datos y las credenciales de Cuenta Propia; el código del proyecto se conserva.
 
 Para tu primer presupuesto, abrí **Inicio → Nueva obra** y elegí un cliente o agregalo en el momento. En **Presupuesto** podés ingresar solo la mano de obra o sumar materiales del catálogo. Si agregás un material nuevo, podés guardar su proveedor para próximas obras. Después de generar una versión, usá **Descargar PDF** y **Copiar mensaje para WhatsApp**. Pegá el texto en WhatsApp y adjuntá el archivo descargado. Podés volver a cualquier versión desde **Obras**.
 
@@ -46,14 +48,14 @@ Ejecutá estos comandos desde la raíz del proyecto:
 Para respaldar:
 
 ```sh
-docker compose exec -T db pg_dump -U emonplan emonplan > backup.sql
+docker compose exec -T db pg_dump -U cuentapropia cuentapropia > backup.sql
 ```
 
 Para restaurar en una base vacía, con la API detenida:
 
 ```sh
 docker compose stop backend frontend
-docker compose exec -T db psql -U emonplan -d emonplan < backup.sql
+docker compose exec -T db psql -U cuentapropia -d cuentapropia < backup.sql
 docker compose up -d
 ```
 

@@ -29,7 +29,7 @@ func TestPlanImagePostgres(t *testing.T) {
 	if _, err := rand.Read(random[:]); err != nil {
 		t.Fatal(err)
 	}
-	schema := "emonplan_test_" + hex.EncodeToString(random[:])
+	schema := "cuentapropia_test_" + hex.EncodeToString(random[:])
 	identifier := pgx.Identifier{schema}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE SCHEMA "+identifier); err != nil {
 		t.Fatal(err)

@@ -149,7 +149,7 @@ export function PublicQuoteView({token}: {token: string}) {
     return (
       <main className="public-quote">
         <section className="card">
-          <p className="step-label">{issuerHint || 'EmonPlan'}</p>
+          <p className="step-label">{issuerHint || 'Cuenta Propia'}</p>
           <h1 className="wizard-title">Ingresá el código para ver el presupuesto</h1>
           <p className="muted-copy">Escribí el código alfanumérico de 6 caracteres que te enviaron junto al enlace.</p>
           <form className="work-form" onSubmit={submitCode} noValidate>
@@ -191,7 +191,7 @@ export function PublicQuoteView({token}: {token: string}) {
     );
   }
 
-  const issuer = data.issuer_name || 'EmonPlan';
+  const issuer = data.issuer_name || 'Cuenta Propia';
   const dateLabel = data.created_at ? new Date(data.created_at).toLocaleDateString('es-AR') : '';
   const items = Array.isArray(data.items) ? data.items : [];
 

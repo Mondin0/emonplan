@@ -459,7 +459,7 @@ export function buildBoardPdfBytes(
   pushAscii(`0.063 0.18 0.239 rg ${margin} ${(y - headerH).toFixed(2)} ${contentW.toFixed(2)} ${headerH} re f`);
   const topLabel = data.installerName
     ? `${truncateText(data.installerName.toUpperCase(), 42)} · FICHA TÉCNICA DE TABLERO DIN`
-    : 'EMONPLAN · FICHA TÉCNICA DE TABLERO DIN';
+    : 'CUENTA PROPIA · FICHA TÉCNICA DE TABLERO DIN';
   drawText(topLabel, margin + 14, y - 19, 9, true, [0.54, 0.84, 0.80]);
   drawText(truncateText(data.name || 'Tablero sin título', landscape ? 72 : 50), margin + 14, y - 39, 16, true, [1, 1, 1]);
 

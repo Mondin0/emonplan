@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * EmonPlan UX & Responsive Control Gate (sin capturas).
+ * Cuenta Propia UX & Responsive Control Gate (sin capturas).
  * Audita geometría DOM/SVG, above-the-fold, ergonomía táctil, entregables PNG/PDF y cero errores
  * en 4 viewports reales (1280×720, 1024×768, 390×844 táctil y 360×740 táctil).
  *
@@ -18,7 +18,7 @@ import { chromium } from '../frontend/node_modules/playwright/index.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const manageDocker = !process.env.E2E_URL;
-const projectName = `emonplan-ux-gate-${randomBytes(4).toString('hex')}`;
+const projectName = `cuentapropia-ux-gate-${randomBytes(4).toString('hex')}`;
 const ownerEmail = process.env.OWNER_EMAIL || 'ux-gate@example.invalid';
 const ownerPassword = process.env.OWNER_PASSWORD || randomBytes(16).toString('hex');
 const composeEnv = {
@@ -130,7 +130,7 @@ async function auditViewport(browser, base, storageState, cfg, errors, failedReq
 
   await page.goto(base);
   await page.evaluate(cabinet => {
-    localStorage.setItem('emonplan.studio.v1', JSON.stringify({
+    localStorage.setItem('cuentapropia.studio.v1', JSON.stringify({
       name: 'Tablero Eléctrico Casa',
       supply: 'trifasico',
       cabinet,
@@ -312,6 +312,8 @@ try {
   const loginCtx = await browser.newContext();
   const p = await loginCtx.newPage();
   await p.goto(base);
+  assert.equal((await p.getByRole('heading', { level: 1 }).textContent())?.trim(), 'Cuenta Propia');
+  await p.getByText('De ahora en más, trabajá por cuenta propia', { exact: true }).waitFor();
   await p.getByLabel('Usuario').fill(ownerEmail);
   await p.getByLabel('Contraseña').fill(ownerPassword);
   await p.getByRole('button', { name: 'Ingresar' }).click();

@@ -8,7 +8,8 @@ import {
 } from './studioExport';
 import './studio.css';
 
-const draftKey = 'emonplan.studio.v1';
+const draftKey = 'cuentapropia.studio.v1';
+const legacyDraftKey = 'emonplan.studio.v1';
 
 const cabinetConfigs = {
   12: {label: '12 módulos (1 riel)', columns: 12, rows: 1},
@@ -459,9 +460,22 @@ function parseDraft(raw: unknown, {strictSegments}: {strictSegments: boolean}): 
 
 function readDraft() {
   try {
-    const stored = localStorage.getItem(draftKey);
+    let stored = localStorage.getItem(draftKey);
+    let fromLegacy = false;
+    if (stored === null) {
+      stored = localStorage.getItem(legacyDraftKey);
+      fromLegacy = stored !== null;
+    }
     if (stored === null) return {draft: emptyDraft, status: ''};
     const {draft, droppedSegments} = parseDraft(JSON.parse(stored), {strictSegments: false});
+    if (fromLegacy) {
+      try {
+        localStorage.setItem(draftKey, JSON.stringify(normalizeDraft(draft)));
+        localStorage.removeItem(legacyDraftKey);
+      } catch {
+        // Ignorar errores de cuota al migrar la clave heredada.
+      }
+    }
     return {
       draft,
       status: droppedSegments === 0

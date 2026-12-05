@@ -190,4 +190,32 @@ describe('Mobile-First · 3 pestañas y directorios en tarjetas', () => {
     await user.click(within(mainArea).getByRole('button', {name: 'Cerrar sesión'}));
     expect(await screen.findByRole('button', {name: 'Ingresar'})).toBeTruthy();
   });
+
+  it('muestra la marca Cuenta Propia sin rayo y el slogan en ingreso y navegación', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ok: false, status: 401, text: async () => ''})
+      .mockResolvedValueOnce({ok: true, status: 204})
+      .mockImplementation(async (path: string) => {
+        if (path === '/api/profile') return jsonResponse({business_name: '', phone: '', validity_days: 15});
+        return jsonResponse([]);
+      });
+    vi.stubGlobal('fetch', fetcher);
+    const user = userEvent.setup();
+    render(<App/>);
+
+    const loginHeading = await screen.findByRole('heading', {level: 1});
+    expect(loginHeading.textContent).toBe('Cuenta Propia');
+    expect(screen.getByText('De ahora en más, trabajá por cuenta propia')).toBeTruthy();
+    expect(document.title).toBe('Cuenta Propia');
+
+    await user.type(screen.getByLabelText('Usuario'), 'oficio@example.com');
+    await user.type(screen.getByLabelText('Contraseña'), 'clave-segura-12');
+    await user.click(screen.getByRole('button', {name: 'Ingresar'}));
+
+    await screen.findByRole('heading', {name: 'Tus trabajos', level: 2});
+    expect(screen.getByRole('heading', {level: 1}).textContent).toBe('Cuenta Propia');
+    expect(screen.getByText('CUENTA PROPIA')).toBeTruthy();
+    expect(screen.getByText('De ahora en más, trabajá por cuenta propia')).toBeTruthy();
+    expect(document.title).toBe('Tus trabajos · Cuenta Propia');
+  });
 });

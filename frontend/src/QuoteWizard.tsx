@@ -1210,7 +1210,7 @@ export function QuoteWizard({
           <div className="quote-paper">
             <div className="quote-head">
               <div>
-                <strong>{activeQuote.issuer_name || profile.business_name || 'EmonPlan'}</strong>
+                <strong>{activeQuote.issuer_name || profile.business_name || 'Cuenta Propia'}</strong>
                 {(activeQuote.issuer_phone || profile.phone) && (
                   <small>Tel: {activeQuote.issuer_phone || profile.phone}</small>
                 )}

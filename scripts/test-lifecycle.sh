@@ -25,9 +25,9 @@ chmod +x "$tmp/bin/docker"
 export PATH="$tmp/bin:$PATH" TEST_LOG="$tmp/docker.log"
 printf 'existing\n' > "$tmp/.env"
 (cd / && sh "$tmp/levantar.sh")
-grep -q 'up -d --build' "$TEST_LOG"
+grep -q 'compose -p cuentapropia -f compose.yaml up -d --build' "$TEST_LOG"
 (cd / && sh "$tmp/cargar-ejemplos.sh")
-grep -q 'exec -T db psql -v ON_ERROR_STOP=1 -U emonplan -d emonplan' "$TEST_LOG"
+grep -q 'compose -p cuentapropia -f compose.yaml exec -T db psql -v ON_ERROR_STOP=1 -U cuentapropia -d cuentapropia' "$TEST_LOG"
 if DOCKER_EXIT=1 sh "$tmp/cargar-ejemplos.sh"; then exit 1; fi
 printf 'no\n' | sh "$tmp/limpiar.sh"
 test -f "$tmp/.env"

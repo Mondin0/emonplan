@@ -590,7 +590,7 @@ export const modules: {title: string; lessons: LessonContent[]}[] = [
         intro: 'En una vivienda ficticia, la clienta quiere dos luminarias bajo un solo mando en el estar, un timbre y revisar un disparo que coincide con lluvia. La primera visita combina relevamiento y diagnóstico. Separá lo observado de lo que se verificará antes de presupuestar.',
         details: [
           'En Clientes, registrá a quien solicita el trabajo. En Obras, asociá el cliente, describí el pedido y adjuntá el relevamiento en Planos. Marcá puntos, registros accesibles, circuito sospechoso y recorridos. En el unifilar, identificá el tablero y los circuitos involucrados.',
-          'En Materiales anotá referencias y unidades: cajas y accesorios por pieza, caño por metro y el conjunto timbre, fuente y pulsador compatibles. Contrastá cantidades con el replanteo. En el presupuesto distinguí mano de obra, materiales y alcance de la revisión. La práctica usa datos ficticios y la navegación de EmonPlan permite aplicar el mismo recorrido en tus obras.',
+          'En Materiales anotá referencias y unidades: cajas y accesorios por pieza, caño por metro y el conjunto timbre, fuente y pulsador compatibles. Contrastá cantidades con el replanteo. En el presupuesto distinguí mano de obra, materiales y alcance de la revisión. La práctica usa datos ficticios y la navegación de Cuenta Propia permite aplicar el mismo recorrido en tus obras.',
         ],
         question: 'Aún no revisaste el exterior. ¿Cómo registrás el problema al preparar el presupuesto?',
         answers: [

@@ -185,3 +185,25 @@ func TestRenderQuotationPDF(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderQuotationPDFDefaultIssuer(t *testing.T) {
+	var buf bytes.Buffer
+	err := renderQuotationPDF(&buf, quotationPDFData{
+		ID:           3,
+		Version:      1,
+		CreatedAt:    time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC),
+		IssuerName:   "",
+		ProjectName:  "Relevamiento general",
+		ValidityDays: 15,
+		LaborCents:   2500000,
+	})
+	if err != nil {
+		t.Fatalf("renderQuotationPDF error: %v", err)
+	}
+	if !bytes.Contains(buf.Bytes(), []byte("Cuenta Propia")) {
+		t.Fatalf("expected fallback issuer 'Cuenta Propia' in PDF")
+	}
+	if bytes.Contains(buf.Bytes(), []byte("EmonPlan")) {
+		t.Fatalf("PDF must not contain legacy brand 'EmonPlan'")
+	}
+}
