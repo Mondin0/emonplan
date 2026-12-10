@@ -2,9 +2,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -19,8 +16,35 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"golang.org/x/crypto/bcrypt"
 )
+
+func buildServerHandler(db *pgxpool.Pool, publicBaseURL string) http.Handler {
+	root := http.NewServeMux()
+	root.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
+		if db.Ping(r.Context()) != nil {
+			http.Error(w, "database unavailable", 503)
+			return
+		}
+		w.Write([]byte("ok"))
+	})
+	users := userDB{db}
+	registerAuthPublic(root, users)
+	registerQuotationSharePublic(root, shareDB{db})
+
+	private := http.NewServeMux()
+	registerUsersPrivate(private, users)
+	registerResources(private, db)
+	registerPlanImages(private, planImageDB{db})
+	registerUnifilar(private, unifilarDB{db})
+	registerSchemes(private, db)
+	registerQuotations(private, db)
+	registerQuotationSharePrivate(private, shareDB{db}, publicBaseURL)
+	registerProfileAndBoards(private, profileBoardDB{db})
+
+	root.Handle("/api/", requireAuthStore(users, private))
+	root.Handle("/", spaHandler(embeddedWebFS()))
+	return root
+}
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "check local /api/health and exit")
@@ -40,115 +64,12 @@ func main() {
 	if err = migrate(ctx, db); err != nil {
 		log.Fatal(err)
 	}
-	var exists bool
-	if err = db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM owner)").Scan(&exists); err != nil {
+	if err = ensureInitialAdmin(ctx, db); err != nil {
 		log.Fatal(err)
 	}
-	if !exists {
-		email, password := os.Getenv("OWNER_EMAIL"), os.Getenv("OWNER_PASSWORD")
-		if email == "" || len(password) < 12 {
-			log.Fatal("OWNER_EMAIL and OWNER_PASSWORD (at least 12 characters) required")
-		}
-		hash, e := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-		if e != nil {
-			log.Fatal(e)
-		}
-		if _, e = db.Exec(ctx, "INSERT INTO owner(email,password_hash) VALUES($1,$2)", email, string(hash)); e != nil {
-			log.Fatal(e)
-		}
-	}
-	root := http.NewServeMux()
-	root.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		if db.Ping(r.Context()) != nil {
-			http.Error(w, "database unavailable", 503)
-			return
-		}
-		w.Write([]byte("ok"))
-	})
-	root.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
-		if !validOrigin(r) {
-			http.Error(w, "invalid origin", 403)
-			return
-		}
-		var v struct {
-			Email    string `json:"email"`
-			Password string `json:"password"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&v) != nil {
-			http.Error(w, "invalid request", 400)
-			return
-		}
-		var hash string
-		e := db.QueryRow(r.Context(), "SELECT password_hash FROM owner WHERE email=$1", v.Email).Scan(&hash)
-		if e != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(v.Password)) != nil {
-			http.Error(w, "invalid credentials", 401)
-			return
-		}
-		b := make([]byte, 32)
-		if _, e = rand.Read(b); e != nil {
-			http.Error(w, "server error", 500)
-			return
-		}
-		token := hex.EncodeToString(b)
-		h := sha256.Sum256([]byte(token))
-		if _, e = db.Exec(r.Context(), "INSERT INTO sessions(token_hash,expires_at) VALUES($1,now()+interval '24 hours')", h[:]); e != nil {
-			http.Error(w, "server error", 500)
-			return
-		}
-		http.SetCookie(w, &http.Cookie{Name: "session", Value: token, Path: "/", HttpOnly: true, Secure: os.Getenv("SESSION_SECURE") == "true", SameSite: http.SameSiteStrictMode, MaxAge: 86400})
-		w.WriteHeader(204)
-	})
-	registerQuotationSharePublic(root, shareDB{db})
-
-	private := http.NewServeMux()
-	registerResources(private, db)
-	registerPlanImages(private, planImageDB{db})
-	registerUnifilar(private, unifilarDB{db})
-	registerSchemes(private, db)
-	registerQuotations(private, db)
-	registerQuotationSharePrivate(private, shareDB{db}, os.Getenv("PUBLIC_BASE_URL"))
-	registerProfileAndBoards(private, profileBoardDB{db})
-	private.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"authenticated":true}`))
-	})
-	private.HandleFunc("POST /api/logout", func(w http.ResponseWriter, r *http.Request) {
-		c, _ := r.Cookie("session")
-		h := sha256.Sum256([]byte(c.Value))
-		db.Exec(r.Context(), "DELETE FROM sessions WHERE token_hash=$1", h[:])
-		http.SetCookie(w, &http.Cookie{Name: "session", Path: "/", HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteStrictMode})
-		w.WriteHeader(204)
-	})
-
-	root.Handle("/api/", requireAuth(db, private))
-	root.Handle("/", spaHandler(embeddedWebFS()))
-	server := http.Server{Addr: ":8080", Handler: root, ReadHeaderTimeout: 5 * time.Second}
+	handler := buildServerHandler(db, os.Getenv("PUBLIC_BASE_URL"))
+	server := http.Server{Addr: ":8080", Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(server.ListenAndServe())
-}
-
-func requireAuth(db *pgxpool.Pool, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, e := r.Cookie("session")
-		if e != nil {
-			http.Error(w, "unauthorized", 401)
-			return
-		}
-		h := sha256.Sum256([]byte(c.Value))
-		var ok bool
-		e = db.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1 AND expires_at>now())", h[:]).Scan(&ok)
-		if e != nil || !ok {
-			http.Error(w, "unauthorized", 401)
-			return
-		}
-		if r.Method != "GET" && r.Method != "HEAD" {
-			origin := r.Header.Get("Origin")
-			if origin == "" || (!strings.EqualFold(origin, "http://"+r.Host) && !strings.EqualFold(origin, "https://"+r.Host)) {
-				http.Error(w, "invalid origin", 403)
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 var resources = map[string][]string{
@@ -161,6 +82,96 @@ var resources = map[string][]string{
 	"activities":        {"project_id", "description", "observation", "occurred_on"},
 }
 
+func hasDirectUserID(resource string) bool {
+	return resource == "clients" || resource == "projects" || resource == "materials"
+}
+
+func resourceListQuery(resource, table string) string {
+	switch resource {
+	case "clients", "projects", "materials":
+		return "SELECT row_to_json(t) FROM (SELECT * FROM " + table + " WHERE user_id=$1 ORDER BY id) t"
+	case "boards", "project-materials", "activities":
+		return "SELECT row_to_json(t) FROM (SELECT r.* FROM " + table + " r JOIN projects p ON p.id=r.project_id WHERE p.user_id=$1 ORDER BY r.id) t"
+	case "circuits":
+		return "SELECT row_to_json(t) FROM (SELECT c.* FROM circuits c JOIN boards b ON b.id=c.board_id JOIN projects p ON p.id=b.project_id WHERE p.user_id=$1 ORDER BY c.id) t"
+	default:
+		return "SELECT row_to_json(t) FROM (SELECT * FROM " + table + " ORDER BY id) t"
+	}
+}
+
+func resourceOwnershipClause(resource string, userParam int) string {
+	switch resource {
+	case "clients", "projects", "materials":
+		return fmt.Sprintf("user_id=$%d", userParam)
+	case "boards", "project-materials", "activities":
+		return fmt.Sprintf("project_id IN (SELECT id FROM projects WHERE user_id=$%d)", userParam)
+	case "circuits":
+		return fmt.Sprintf("board_id IN (SELECT b.id FROM boards b JOIN projects p ON p.id=b.project_id WHERE p.user_id=$%d)", userParam)
+	default:
+		return "true"
+	}
+}
+
+func parseRefID(v any) (int64, bool) {
+	switch n := v.(type) {
+	case json.Number:
+		id, err := n.Int64()
+		return id, err == nil && id > 0
+	case float64:
+		id := int64(n)
+		return id, float64(id) == n && id > 0
+	case string:
+		id, err := strconv.ParseInt(n, 10, 64)
+		return id, err == nil && id > 0
+	default:
+		return 0, false
+	}
+}
+
+func verifyResourceForeignRefs(ctx context.Context, db *pgxpool.Pool, userID int64, body map[string]any) bool {
+	if raw, ok := body["client_id"]; ok {
+		id, valid := parseRefID(raw)
+		if !valid {
+			return false
+		}
+		var owned bool
+		if db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM clients WHERE id=$1 AND user_id=$2)`, id, userID).Scan(&owned) != nil || !owned {
+			return false
+		}
+	}
+	if raw, ok := body["project_id"]; ok {
+		id, valid := parseRefID(raw)
+		if !valid {
+			return false
+		}
+		var owned bool
+		if db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND user_id=$2)`, id, userID).Scan(&owned) != nil || !owned {
+			return false
+		}
+	}
+	if raw, ok := body["board_id"]; ok {
+		id, valid := parseRefID(raw)
+		if !valid {
+			return false
+		}
+		var owned bool
+		if db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM boards b JOIN projects p ON p.id=b.project_id WHERE b.id=$1 AND p.user_id=$2)`, id, userID).Scan(&owned) != nil || !owned {
+			return false
+		}
+	}
+	if raw, ok := body["material_id"]; ok {
+		id, valid := parseRefID(raw)
+		if !valid {
+			return false
+		}
+		var owned bool
+		if db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM materials WHERE id=$1 AND user_id=$2)`, id, userID).Scan(&owned) != nil || !owned {
+			return false
+		}
+	}
+	return true
+}
+
 func registerResources(r *http.ServeMux, db *pgxpool.Pool) {
 	for resource, fields := range resources {
 		table := strings.ReplaceAll(resource, "-", "_")
@@ -170,7 +181,8 @@ func registerResources(r *http.ServeMux, db *pgxpool.Pool) {
 		}
 		path := "/api/" + resource
 		r.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-			rows, err := db.Query(r.Context(), "SELECT row_to_json(t) FROM (SELECT * FROM "+table+" ORDER BY id) t")
+			userID := authUserID(r.Context())
+			rows, err := db.Query(r.Context(), resourceListQuery(resource, table), userID)
 			if err != nil {
 				http.Error(w, "database error", 500)
 				return
@@ -193,6 +205,7 @@ func registerResources(r *http.ServeMux, db *pgxpool.Pool) {
 			json.NewEncoder(w).Encode(out)
 		})
 		save := func(w http.ResponseWriter, r *http.Request) {
+			userID := authUserID(r.Context())
 			var body map[string]any
 			d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
 			d.UseNumber()
@@ -208,8 +221,12 @@ func registerResources(r *http.ServeMux, db *pgxpool.Pool) {
 				}
 				keys = append(keys, k)
 			}
+			if !verifyResourceForeignRefs(r.Context(), db, userID, body) {
+				http.Error(w, "invalid data or conflicting record", 400)
+				return
+			}
 			sort.Strings(keys)
-			args := make([]any, 0, len(keys)+1)
+			args := make([]any, 0, len(keys)+2)
 			parts := make([]string, 0, len(keys))
 			for i, k := range keys {
 				v := body[k]
@@ -221,22 +238,32 @@ func registerResources(r *http.ServeMux, db *pgxpool.Pool) {
 			}
 			var query string
 			if r.Method == "POST" {
-				place := make([]string, len(keys))
-				for i := range keys {
+				insertKeys := append([]string{}, keys...)
+				if hasDirectUserID(resource) {
+					insertKeys = append(insertKeys, "user_id")
+					args = append(args, userID)
+				}
+				place := make([]string, len(insertKeys))
+				for i := range insertKeys {
 					place[i] = fmt.Sprintf("$%d", i+1)
 				}
-				query = "INSERT INTO " + table + " (" + strings.Join(keys, ",") + ") VALUES (" + strings.Join(place, ",") + ") RETURNING id"
+				query = "INSERT INTO " + table + " (" + strings.Join(insertKeys, ",") + ") VALUES (" + strings.Join(place, ",") + ") RETURNING id"
 			} else {
 				id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 				if err != nil {
 					http.Error(w, "invalid id", 400)
 					return
 				}
-				args = append(args, id)
-				query = "UPDATE " + table + " SET " + strings.Join(parts, ",") + fmt.Sprintf(" WHERE id=$%d RETURNING id", len(args))
+				args = append(args, id, userID)
+				query = "UPDATE " + table + " SET " + strings.Join(parts, ",") +
+					fmt.Sprintf(" WHERE id=$%d AND %s RETURNING id", len(args)-1, resourceOwnershipClause(resource, len(args)))
 			}
 			var id int64
 			if err := db.QueryRow(r.Context(), query, args...).Scan(&id); err != nil {
+				if r.Method == "PUT" && errors.Is(err, pgx.ErrNoRows) {
+					http.NotFound(w, r)
+					return
+				}
 				http.Error(w, "invalid data or conflicting record", 400)
 				return
 			}
@@ -246,12 +273,13 @@ func registerResources(r *http.ServeMux, db *pgxpool.Pool) {
 		r.HandleFunc("POST "+path, save)
 		r.HandleFunc("PUT "+path+"/{id}", save)
 		r.HandleFunc("DELETE "+path+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+			userID := authUserID(r.Context())
 			id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 			if err != nil {
 				http.Error(w, "invalid id", 400)
 				return
 			}
-			tag, err := db.Exec(r.Context(), "DELETE FROM "+table+" WHERE id=$1", id)
+			tag, err := db.Exec(r.Context(), "DELETE FROM "+table+" WHERE id=$1 AND "+resourceOwnershipClause(resource, 2), id, userID)
 			if err != nil {
 				http.Error(w, "record is in use", 409)
 				return
@@ -272,7 +300,7 @@ func registerQuotations(r *http.ServeMux, db *pgxpool.Pool) {
 			http.Error(w, "invalid id", 400)
 			return
 		}
-		data, err := loadQuotationPDFData(r.Context(), db, id)
+		data, err := loadQuotationPDFDataForUser(r.Context(), db, id, authUserID(r.Context()))
 		if errors.Is(err, pgx.ErrNoRows) {
 			http.NotFound(w, r)
 			return
@@ -289,7 +317,8 @@ func registerQuotations(r *http.ServeMux, db *pgxpool.Pool) {
 	})
 
 	r.HandleFunc("GET /api/quotations", func(w http.ResponseWriter, r *http.Request) {
-		rows, err := db.Query(r.Context(), `SELECT row_to_json(t) FROM (SELECT q.*, COALESCE((SELECT sum(total_cents) FROM quotation_items WHERE quotation_id=q.id),0)+q.labor_cents AS total_cents FROM quotations q ORDER BY q.id) t`)
+		userID := authUserID(r.Context())
+		rows, err := db.Query(r.Context(), `SELECT row_to_json(t) FROM (SELECT q.*, COALESCE((SELECT sum(total_cents) FROM quotation_items WHERE quotation_id=q.id),0)+q.labor_cents AS total_cents FROM quotations q JOIN projects p ON p.id=q.project_id WHERE p.user_id=$1 ORDER BY q.id) t`, userID)
 		if err != nil {
 			http.Error(w, "database error", 500)
 			return
@@ -308,6 +337,7 @@ func registerQuotations(r *http.ServeMux, db *pgxpool.Pool) {
 		json.NewEncoder(w).Encode(out)
 	})
 	r.HandleFunc("POST /api/quotations", func(w http.ResponseWriter, r *http.Request) {
+		userID := authUserID(r.Context())
 		var v struct {
 			ProjectID  int64 `json:"project_id"`
 			LaborCents int64 `json:"labor_cents"`
@@ -326,10 +356,10 @@ func registerQuotations(r *http.ServeMux, db *pgxpool.Pool) {
 		err = tx.QueryRow(r.Context(), `INSERT INTO quotations(project_id,project_name,version,labor_cents,client_name,issuer_name,issuer_phone,validity_days)
             SELECT p.id, p.name, (SELECT COALESCE(MAX(version),0)+1 FROM quotations WHERE project_id=p.id), $2,
                    c.name,
-                   COALESCE((SELECT business_name FROM installer_profile WHERE id=true), ''),
-                   COALESCE((SELECT phone FROM installer_profile WHERE id=true), ''),
-                   COALESCE((SELECT validity_days FROM installer_profile WHERE id=true), 15)
-            FROM projects p JOIN clients c ON c.id = p.client_id WHERE p.id=$1 RETURNING id`, v.ProjectID, v.LaborCents).Scan(&id)
+                   COALESCE((SELECT business_name FROM user_profiles WHERE user_id=$3), ''),
+                   COALESCE((SELECT phone FROM user_profiles WHERE user_id=$3), ''),
+                   COALESCE((SELECT validity_days FROM user_profiles WHERE user_id=$3), 15)
+            FROM projects p JOIN clients c ON c.id = p.client_id WHERE p.id=$1 AND p.user_id=$3 RETURNING id`, v.ProjectID, v.LaborCents, userID).Scan(&id)
 		if err == nil {
 			_, err = tx.Exec(r.Context(), `INSERT INTO quotation_items(quotation_id,name,unit,quantity,price_cents,total_cents) SELECT $1,m.name,m.unit,pm.quantity,m.price_cents,round(pm.quantity*m.price_cents)::bigint FROM project_materials pm JOIN materials m ON m.id=pm.material_id WHERE pm.project_id=$2`, id, v.ProjectID)
 		}

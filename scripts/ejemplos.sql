@@ -2,6 +2,7 @@ BEGIN;
 SELECT pg_advisory_xact_lock(1735427);
 DO $$
 DECLARE
+  owner_uid bigint;
   client_id bigint;
   project_id bigint;
   board_id bigint;
@@ -9,18 +10,19 @@ DECLARE
   quote_id bigint;
   demo_project_id bigint;
 BEGIN
+  SELECT id INTO owner_uid FROM users ORDER BY id LIMIT 1;
   IF NOT EXISTS (SELECT 1 FROM example_seeds WHERE name = 'v1') THEN
 
-  INSERT INTO clients(name, email, phone, address)
-    VALUES ('Cliente de ejemplo', 'ejemplo@example.invalid', '000-000000', 'Dirección ficticia') RETURNING id INTO client_id;
-  INSERT INTO projects(client_id, name, address, description, installation_type, supply_type)
-    VALUES (client_id, 'Proyecto de ejemplo', 'Dirección ficticia', 'Datos ficticios para pruebas', 'Vivienda', 'Monofásica') RETURNING id INTO project_id;
+  INSERT INTO clients(user_id, name, email, phone, address)
+    VALUES (owner_uid, 'Cliente de ejemplo', 'ejemplo@example.invalid', '000-000000', 'Dirección ficticia') RETURNING id INTO client_id;
+  INSERT INTO projects(user_id, client_id, name, address, description, installation_type, supply_type)
+    VALUES (owner_uid, client_id, 'Proyecto de ejemplo', 'Dirección ficticia', 'Datos ficticios para pruebas', 'Vivienda', 'Monofásica') RETURNING id INTO project_id;
   INSERT INTO boards(project_id, name) VALUES (project_id, 'Tablero de ejemplo') RETURNING id INTO board_id;
   INSERT INTO circuits(board_id, identifier, description, circuit_type, power_w, voltage_v, protection, conductor_mm2, length_m) VALUES
     (board_id, 'C1', 'Iluminación de ejemplo', 'Iluminación', 600, 220, 'Dato ficticio', 1.5, 20),
     (board_id, 'C2', 'Tomas de ejemplo', 'Tomas', 1200, 220, 'Dato ficticio', 2.5, 30);
-  INSERT INTO materials(name, category, unit, price_cents)
-    VALUES ('Cable de ejemplo', 'Ficticio', 'm', 100000) RETURNING id INTO cable_id;
+  INSERT INTO materials(user_id, name, category, unit, price_cents)
+    VALUES (owner_uid, 'Cable de ejemplo', 'Ficticio', 'm', 100000) RETURNING id INTO cable_id;
   INSERT INTO project_materials(project_id, material_id, quantity) VALUES (project_id, cable_id, 50);
   INSERT INTO quotations(project_id, project_name, version, labor_cents) SELECT id, name, 1, 1000000 FROM projects WHERE id = project_id RETURNING id INTO quote_id;
   INSERT INTO quotation_items(quotation_id, name, unit, quantity, price_cents, total_cents)
@@ -33,28 +35,28 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM example_seeds WHERE name = 'v2') THEN
     SELECT s.client_id INTO client_id FROM example_seeds s WHERE s.name = 'v1';
     IF client_id IS NULL THEN
-      INSERT INTO clients(name, email, phone, address)
-        VALUES ('Cliente de ejemplo', 'ejemplo@example.invalid', '000-000000', 'Dirección ficticia') RETURNING id INTO client_id;
+      INSERT INTO clients(user_id, name, email, phone, address)
+        VALUES (owner_uid, 'Cliente de ejemplo', 'ejemplo@example.invalid', '000-000000', 'Dirección ficticia') RETURNING id INTO client_id;
     END IF;
-    INSERT INTO projects(client_id, name, address, description, installation_type, supply_type)
-      VALUES (client_id, 'Taller Sur', 'Dirección ficticia', 'Datos ficticios para pruebas', 'Industria', 'Trifásica') RETURNING id INTO project_id;
+    INSERT INTO projects(user_id, client_id, name, address, description, installation_type, supply_type)
+      VALUES (owner_uid, client_id, 'Taller Sur', 'Dirección ficticia', 'Datos ficticios para pruebas', 'Industria', 'Trifásica') RETURNING id INTO project_id;
     INSERT INTO boards(project_id, name) VALUES (project_id, 'Tablero de máquinas') RETURNING id INTO board_id;
     INSERT INTO circuits(board_id, identifier, description, circuit_type, power_w, voltage_v, protection, conductor_mm2, length_m)
       VALUES (board_id, 'C1', 'Torno', 'Fuerza motriz', 5000, 380, 'Dato ficticio', 4, 25);
     INSERT INTO boards(project_id, name) VALUES (project_id, 'Tablero de reserva');
-    INSERT INTO projects(client_id, name) VALUES (client_id, 'Obra vacía');
-    INSERT INTO projects(client_id, name, address, description, installation_type, supply_type)
-      VALUES (client_id, 'Obra en montaje', 'Dirección ficticia', 'Datos ficticios para pruebas', 'Vivienda', 'Monofásica') RETURNING id INTO project_id;
+    INSERT INTO projects(user_id, client_id, name) VALUES (owner_uid, client_id, 'Obra vacía');
+    INSERT INTO projects(user_id, client_id, name, address, description, installation_type, supply_type)
+      VALUES (owner_uid, client_id, 'Obra en montaje', 'Dirección ficticia', 'Datos ficticios para pruebas', 'Vivienda', 'Monofásica') RETURNING id INTO project_id;
     INSERT INTO boards(project_id, name) VALUES (project_id, 'Tablero de montaje');
     INSERT INTO example_seeds(name,client_id) VALUES ('v2',client_id);
   END IF;
 
   IF NOT EXISTS (SELECT 1 FROM example_seeds WHERE name = 'v3') THEN
-    INSERT INTO clients(name, email, address)
-      VALUES ('Asociación Cultural La Estación', 'estacion@example.invalid', 'Pasaje del Andén 120 (ficticio)')
+    INSERT INTO clients(user_id, name, email, address)
+      VALUES (owner_uid, 'Asociación Cultural La Estación', 'estacion@example.invalid', 'Pasaje del Andén 120 (ficticio)')
       RETURNING id INTO client_id;
-    INSERT INTO projects(client_id, name, address, description, installation_type, supply_type, status)
-      VALUES (client_id, 'Centro Cultural La Estación', 'Pasaje del Andén 120 (ficticio)',
+    INSERT INTO projects(user_id, client_id, name, address, description, installation_type, supply_type, status)
+      VALUES (owner_uid, client_id, 'Centro Cultural La Estación', 'Pasaje del Andén 120 (ficticio)',
         'Renovación de la sala principal y el auditorio. Datos ficticios de demostración.',
         'Comercial', 'Trifásica', 'en ejecución')
       RETURNING id INTO demo_project_id;
@@ -78,8 +80,8 @@ BEGIN
         ('Canalización de 20 mm', 'Canalizaciones', 'm', 210000, 45.5),
         ('Gabinete de 12 módulos', 'Tableros', 'u', 5800000, 2)
     ), new_materials AS (
-      INSERT INTO materials(name, category, unit, price_cents)
-        SELECT name, category, unit, price_cents FROM demo_materials
+      INSERT INTO materials(user_id, name, category, unit, price_cents)
+        SELECT owner_uid, name, category, unit, price_cents FROM demo_materials
         RETURNING id, name
     )
     INSERT INTO project_materials(project_id, material_id, quantity)
@@ -103,6 +105,7 @@ END $$;
 -- Esquemas ficticios de demostración para el editor de cableado.
 DO $$
 DECLARE
+  owner_uid bigint;
   demo_client bigint;
   demo_project bigint;
   zone text;
@@ -111,7 +114,8 @@ BEGIN
     RETURN;
   END IF;
 
-  INSERT INTO clients(name,email) VALUES ('Demostraciones de cableado','cableado@example.invalid')
+  SELECT id INTO owner_uid FROM users ORDER BY id LIMIT 1;
+  INSERT INTO clients(user_id,name,email) VALUES (owner_uid,'Demostraciones de cableado','cableado@example.invalid')
     RETURNING id INTO demo_client;
   FOREACH zone IN ARRAY ARRAY[
     'Casa Los Aromos','Casa El Ombú','Dúplex del Parque','Cabaña del Lago','Loft del Molino',
@@ -119,8 +123,8 @@ BEGIN
     'Escuela del Mirador','Club del Bosque','Centro Vecinal Norte','Galería del Puente','Hostería del Valle',
     'Consultorios de la Plaza','Mercado del Puerto','Aula de Oficios','Depósito Los Sauces','Salón del Paseo'
   ] LOOP
-    INSERT INTO projects(client_id,name,description,supply_type)
-      VALUES (demo_client,'[Demo cableado] ' || zone,'Obra ficticia con esquemas editables','Monofásica')
+    INSERT INTO projects(user_id,client_id,name,description,supply_type)
+      VALUES (owner_uid,demo_client,'[Demo cableado] ' || zone,'Obra ficticia con esquemas editables','Monofásica')
       RETURNING id INTO demo_project;
 
     INSERT INTO wiring_schemes(project_id,drawing)

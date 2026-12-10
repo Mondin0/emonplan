@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { chromium } from '../frontend/node_modules/playwright/index.mjs';
 import { extractPdfText } from './pdf-text.mjs';
 
@@ -947,10 +947,88 @@ try {
   const cableQty = Number(projectLinesAfter.find(row => row.material_id === cableMat.id).quantity);
   assert.ok(cableQty >= 0.5 && (cableQty * 2) % 1 === 0);
 
-  execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'stop'], { stdio: 'inherit' });
-  execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'up', '-d', '--wait', '--wait-timeout', '180'], { stdio: 'inherit' });
-  base = `http://${execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', 'port', 'app', '8080'], { encoding: 'utf8' }).trim()}`;
+  // Registro público (/registro), aislamiento multi-usuario, cuenta propia y gestión de usuarios por admin.
+  const registeredCtx = await browser.newContext();
+  try {
+    const regPage = await registeredCtx.newPage();
+    await regPage.goto(`${base}/registro`);
+    await regPage.getByRole('heading', { name: 'Crear cuenta', exact: true, level: 2 }).waitFor();
+    await regPage.getByLabel('Nombre completo').fill('Martina Electricista');
+    await regPage.getByLabel('Correo electrónico').fill('martina@example.invalid');
+    await regPage.getByLabel('Contraseña').fill('martina-clave-1');
+    await regPage.getByRole('button', { name: 'Crear cuenta', exact: true }).click();
+    await regPage.getByRole('heading', { name: 'Tus trabajos', exact: true, level: 2 }).waitFor();
+    assert.equal(new URL(regPage.url()).pathname, '/');
+
+    // Aislamiento: Martina no ve proyectos, clientes ni precios del administrador.
+    for (const resName of ['projects', 'clients', 'materials', 'quotations']) {
+      const resp = await regPage.request.get(`${base}/api/${resName}`);
+      assert.equal(resp.status(), 200);
+      assert.deepEqual(await resp.json(), []);
+    }
+    // Martina no puede acceder al panel de administración de usuarios.
+    assert.equal((await regPage.request.get(`${base}/api/users`)).status(), 403);
+
+    // Martina actualiza su nombre y cambia su contraseña desde Mis datos.
+    await regPage.getByRole('navigation', { name: 'Principal' }).getByRole('button', { name: 'Mis datos', exact: true }).click();
+    await regPage.getByRole('heading', { name: 'Mi cuenta' }).waitFor();
+    assert.equal(await regPage.getByRole('button', { name: 'Gestionar usuarios', exact: true }).count(), 0);
+    await regPage.getByLabel('Nombre completo').fill('Martina Roldán');
+    await regPage.getByRole('button', { name: 'Guardar cuenta', exact: true }).click();
+    await regPage.getByText('Cuenta actualizada.', { exact: true }).waitFor();
+    await regPage.getByLabel('Contraseña actual').fill('martina-clave-1');
+    await regPage.getByLabel('Nueva contraseña').fill('martina-clave-2');
+    await regPage.getByRole('button', { name: 'Cambiar contraseña', exact: true }).click();
+    await regPage.getByText('Contraseña actualizada.', { exact: true }).waitFor();
+
+    // Cierra sesión y vuelve a entrar con la nueva contraseña.
+    await regPage.getByRole('main').getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+    await regPage.getByRole('button', { name: 'Ingresar', exact: true }).waitFor();
+    await regPage.getByLabel('Usuario').fill('martina@example.invalid');
+    await regPage.getByLabel('Contraseña').fill('martina-clave-2');
+    await regPage.getByRole('button', { name: 'Ingresar', exact: true }).click();
+    await regPage.getByRole('heading', { name: 'Tus trabajos', exact: true, level: 2 }).waitFor();
+
+    // Administrador abre Mis datos → Gestionar usuarios, crea a Diego, desactiva a Martina y elimina a Diego.
+    await nav().getByRole('button', { name: 'Mis datos', exact: true }).click();
+    await page.getByRole('button', { name: 'Gestionar usuarios', exact: true }).click();
+    await page.getByRole('heading', { name: 'Usuarios', exact: true, level: 2 }).waitFor();
+    await page.getByText('Martina Roldán', { exact: true }).waitFor();
+
+    await page.getByRole('button', { name: 'Agregar usuario', exact: true }).click();
+    await page.getByLabel('Nombre completo').fill('Diego Instalador');
+    await page.getByLabel('Correo electrónico').fill('diego@example.invalid');
+    await page.getByLabel('Rol', { exact: true }).selectOption('user');
+    await page.getByLabel('Contraseña').fill('diego-clave-1');
+    await page.getByRole('button', { name: 'Crear usuario', exact: true }).click();
+    await page.getByText('Diego Instalador', { exact: true }).waitFor();
+
+    // Desactivar a Martina revoca inmediatamente su sesión activa.
+    await page.getByRole('button', { name: 'Desactivar Martina Roldán', exact: true }).click();
+    await page.getByRole('button', { name: 'Activar Martina Roldán', exact: true }).waitFor();
+    assert.equal((await regPage.request.get(`${base}/api/me`)).status(), 401);
+
+    // Eliminar a Diego con confirmación.
+    page.once('dialog', dialog => dialog.accept());
+    await page.getByRole('button', { name: 'Eliminar Diego Instalador', exact: true }).click();
+    await page.getByText('Diego Instalador', { exact: true }).waitFor({ state: 'detached' });
+  } finally {
+    await registeredCtx.close();
+  }
+
+  const composeFiles = ['-f', 'compose.yaml'];
+  if (existsSync('compose.ci.yaml')) composeFiles.push('-f', 'compose.ci.yaml');
+  if (existsSync('compose.ci-image.yaml')) composeFiles.push('-f', 'compose.ci-image.yaml');
+  const composeArgs = ['compose', ...composeFiles, '--env-file', '/dev/null'];
+  execFileSync('docker', [...composeArgs, 'stop'], { stdio: 'inherit' });
+  execFileSync('docker', [...composeArgs, 'up', '-d', '--no-build', '--wait', '--wait-timeout', '180'], { stdio: 'inherit' });
+  base = `http://${execFileSync('docker', [...composeArgs, 'port', 'app', '8080'], { encoding: 'utf8' }).trim()}`;
   await page.goto(base);
+  const usersAfterRestart = await page.request.get(`${base}/api/users`);
+  assert.equal(usersAfterRestart.status(), 200);
+  const usersListAfter = await usersAfterRestart.json();
+  assert.ok(usersListAfter.some(u => u.email === 'martina@example.invalid' && u.name === 'Martina Roldán' && u.active === false));
+  assert.ok(!usersListAfter.some(u => u.email === 'diego@example.invalid'));
   await nav().getByRole('button', { name: 'Trabajos', exact: true }).click();
   await page.getByRole('button', { name: new RegExp(projectMvp) }).click();
   await verifyPilotPdf(2, '350,25');

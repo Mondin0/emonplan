@@ -1,0 +1,11 @@
+services:
+  db:
+    healthcheck:
+      interval: 1s
+      timeout: 2s
+      retries: 30
+  app:
+    healthcheck:
+      interval: 1s
+      timeout: 2s
+      retries: 30

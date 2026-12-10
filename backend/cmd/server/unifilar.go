@@ -40,9 +40,10 @@ type unifilarStore interface {
 type unifilarDB struct{ db *pgxpool.Pool }
 
 func (s unifilarDB) get(ctx context.Context, id int64) (unifilarProject, error) {
+	uid := authUserID(ctx)
 	var p unifilarProject
 	p.Boards = []unifilarBoard{}
-	err := s.db.QueryRow(ctx, `SELECT id,name FROM projects WHERE id=$1`, id).Scan(&p.ID, &p.Name)
+	err := s.db.QueryRow(ctx, `SELECT id,name FROM projects WHERE id=$1 AND ($2::bigint = 0 OR user_id=$2)`, id, uid).Scan(&p.ID, &p.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, errUnifilarNotFound
 	}

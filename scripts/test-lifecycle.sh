@@ -49,12 +49,14 @@ grep -q '\${BIND_ADDR:-0\.0\.0\.0}:\${PORT:-8080}:8080' "$root/compose.yaml"
 grep -q 'export BIND_ADDR=127\.0\.0\.1' "$root/scripts/test-e2e.sh"
 grep -q "BIND_ADDR: '127\.0\.0\.1'" "$root/scripts/audit-ux.mjs"
 
-# Prueba de scripts/test-all.sh (fallback Go vía Docker y sin depender de pdftotext)
+# Prueba de scripts/test-all.sh (ejecución paralela + stack único reutilizado)
 all_tmp="$tmp/all"
 mkdir -p "$all_tmp/scripts" "$all_tmp/backend" "$all_tmp/frontend" "$all_tmp/bin"
 cp "$root/scripts/test-all.sh" "$all_tmp/scripts/"
-ln -s "$(command -v sh)" "$all_tmp/bin/sh"
-ln -s "$(command -v dirname)" "$all_tmp/bin/dirname"
+cp "$root/compose.ci.yaml" "$all_tmp/"
+for tool in sh dirname mktemp cat rm; do
+  ln -s "$(command -v "$tool")" "$all_tmp/bin/$tool"
+done
 cat > "$all_tmp/scripts/test-lifecycle.sh" <<'EOF'
 #!/bin/sh
 echo "lifecycle" >> "$ALL_LOG"
@@ -63,14 +65,14 @@ cat > "$all_tmp/scripts/test-doctor.sh" <<'EOF'
 #!/bin/sh
 echo "doctor" >> "$ALL_LOG"
 EOF
-cat > "$all_tmp/scripts/test-e2e.sh" <<'EOF'
-#!/bin/sh
-echo "e2e" >> "$ALL_LOG"
-EOF
 : > "$all_tmp/scripts/audit-ux.mjs"
+: > "$all_tmp/scripts/test-e2e.mjs"
 cat > "$all_tmp/bin/docker" <<'EOF'
 #!/bin/sh
 echo "docker $*" >> "$ALL_LOG"
+case "$*" in
+  *" port "*) printf '127.0.0.1:8080\n' ;;
+esac
 EOF
 cat > "$all_tmp/bin/npm" <<'EOF'
 #!/bin/sh
@@ -80,7 +82,7 @@ cat > "$all_tmp/bin/node" <<'EOF'
 #!/bin/sh
 echo "node $*" >> "$ALL_LOG"
 EOF
-chmod +x "$all_tmp/scripts/test-lifecycle.sh" "$all_tmp/scripts/test-doctor.sh" "$all_tmp/scripts/test-e2e.sh" \
+chmod +x "$all_tmp/scripts/test-lifecycle.sh" "$all_tmp/scripts/test-doctor.sh" \
   "$all_tmp/bin/docker" "$all_tmp/bin/npm" "$all_tmp/bin/node"
 
 ALL_LOG="$all_tmp/run.log"
@@ -89,10 +91,14 @@ PATH="$all_tmp/bin" ALL_LOG="$ALL_LOG" /bin/sh "$all_tmp/scripts/test-all.sh" >/
 grep -q '^lifecycle$' "$ALL_LOG"
 grep -q '^doctor$' "$ALL_LOG"
 grep -q '^docker run --rm .*golang:1\.27-alpine@sha256:.* go test -mod=vendor \./\.\.\.$' "$ALL_LOG"
+grep -q '^docker run --rm --network .*TestUsersPostgresIsolationAndLifecycle' "$ALL_LOG"
 grep -q '^npm test -- --run$' "$ALL_LOG"
 grep -q '^npm run build$' "$ALL_LOG"
+grep -q '^docker compose -f compose\.yaml -f compose\.ci\.yaml --env-file /dev/null up -d --build --wait' "$ALL_LOG"
 grep -q '^node scripts/audit-ux\.mjs$' "$ALL_LOG"
-grep -q '^e2e$' "$ALL_LOG"
+grep -q '^node scripts/test-e2e\.mjs$' "$ALL_LOG"
+grep -q '^docker compose -f compose\.yaml -f compose\.ci\.yaml --env-file /dev/null down --volumes --rmi local --remove-orphans$' "$ALL_LOG"
+[ "$(grep -c 'up -d --build' "$ALL_LOG")" -eq 1 ]
 
 # Regresiones de hardening (Opción A): sin chi/gofpdf, runtime scratch, digests pineados e --ignore-scripts
 if grep -qE 'go-chi/chi|gofpdf' "$root/backend/go.mod"; then

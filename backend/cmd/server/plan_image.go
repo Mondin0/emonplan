@@ -25,18 +25,23 @@ type planImageStore interface {
 type planImageDB struct{ db *pgxpool.Pool }
 
 func (s planImageDB) get(ctx context.Context, id int64) (string, []byte, error) {
+	uid := authUserID(ctx)
 	var contentType string
 	var content []byte
-	err := s.db.QueryRow(ctx, `SELECT content_type, content FROM project_plan_images WHERE project_id=$1`, id).Scan(&contentType, &content)
+	err := s.db.QueryRow(ctx, `SELECT i.content_type, i.content
+		FROM project_plan_images i
+		JOIN projects p ON p.id = i.project_id
+		WHERE i.project_id=$1 AND ($2::bigint = 0 OR p.user_id=$2)`, id, uid).Scan(&contentType, &content)
 	return contentType, content, err
 }
 
 func (s planImageDB) put(ctx context.Context, id int64, contentType string, content []byte) error {
+	uid := authUserID(ctx)
 	var savedID int64
 	return s.db.QueryRow(ctx, `INSERT INTO project_plan_images(project_id,content_type,content)
-		SELECT id,$2,$3 FROM projects WHERE id=$1
+		SELECT id,$2,$3 FROM projects WHERE id=$1 AND ($4::bigint = 0 OR user_id=$4)
 		ON CONFLICT (project_id) DO UPDATE SET content_type=EXCLUDED.content_type, content=EXCLUDED.content
-		RETURNING project_id`, id, contentType, content).Scan(&savedID)
+		RETURNING project_id`, id, contentType, content, uid).Scan(&savedID)
 }
 
 func registerPlanImages(r *http.ServeMux, store planImageStore) {

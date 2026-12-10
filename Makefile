@@ -18,7 +18,7 @@ test:
 	cd frontend && npm test -- --run && npm run build
 test-integration:
 	@test -n "$$TEST_DATABASE_URL" || (echo 'Set TEST_DATABASE_URL to a disposable PostgreSQL test database' >&2; exit 1)
-	cd backend && go test -mod=vendor ./... -run 'TestPlanImagePostgres|TestUnifilarPostgres' -count=1 -v
+	cd backend && go test -mod=vendor ./... -run 'TestPlanImagePostgres|TestUnifilarPostgres|TestUsersPostgresIsolationAndLifecycle' -count=1 -v
 test-e2e:
 	sh scripts/test-e2e.sh
 audit-ux:

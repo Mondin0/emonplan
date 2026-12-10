@@ -74,23 +74,25 @@ func (s scheme) valid() bool {
 }
 
 func readSchemes(ctx context.Context, db *pgxpool.Pool, project, id int64) (json.RawMessage, error) {
+	uid := authUserID(ctx)
 	var result json.RawMessage
 	var err error
 	if id == 0 {
-		err = db.QueryRow(ctx, `SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',drawing->>'name') ORDER BY id) FROM wiring_schemes WHERE project_id=$1),'[]') FROM projects WHERE id=$1`, project).Scan(&result)
+		err = db.QueryRow(ctx, `SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',drawing->>'name') ORDER BY id) FROM wiring_schemes WHERE project_id=$1),'[]') FROM projects WHERE id=$1 AND ($2::bigint = 0 OR user_id=$2)`, project, uid).Scan(&result)
 	} else {
-		err = db.QueryRow(ctx, "SELECT drawing FROM wiring_schemes WHERE project_id=$1 AND id=$2", project, id).Scan(&result)
+		err = db.QueryRow(ctx, `SELECT w.drawing FROM wiring_schemes w JOIN projects p ON p.id=w.project_id WHERE w.project_id=$1 AND w.id=$2 AND ($3::bigint = 0 OR p.user_id=$3)`, project, id, uid).Scan(&result)
 	}
 	return result, err
 }
 
 func saveScheme(ctx context.Context, db *pgxpool.Pool, project, id int64, drawing []byte) (json.RawMessage, error) {
+	uid := authUserID(ctx)
 	var result json.RawMessage
 	var err error
 	if id == 0 {
-		err = db.QueryRow(ctx, `INSERT INTO wiring_schemes(project_id,drawing) SELECT id,$2 FROM projects WHERE id=$1 RETURNING jsonb_build_object('id',id)`, project, drawing).Scan(&result)
+		err = db.QueryRow(ctx, `INSERT INTO wiring_schemes(project_id,drawing) SELECT id,$2 FROM projects WHERE id=$1 AND ($3::bigint = 0 OR user_id=$3) RETURNING jsonb_build_object('id',id)`, project, drawing, uid).Scan(&result)
 	} else {
-		err = db.QueryRow(ctx, `UPDATE wiring_schemes SET drawing=$3 WHERE project_id=$1 AND id=$2 RETURNING jsonb_build_object('id',id)`, project, id, drawing).Scan(&result)
+		err = db.QueryRow(ctx, `UPDATE wiring_schemes SET drawing=$3 WHERE project_id=$1 AND id=$2 AND project_id IN (SELECT id FROM projects WHERE id=$1 AND ($4::bigint = 0 OR user_id=$4)) RETURNING jsonb_build_object('id',id)`, project, id, drawing, uid).Scan(&result)
 	}
 	return result, err
 }

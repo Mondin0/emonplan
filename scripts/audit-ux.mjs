@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '../frontend/node_modules/playwright/index.mjs';
@@ -31,8 +31,12 @@ const composeEnv = {
   BIND_ADDR: '127.0.0.1',
 };
 
+const composeFiles = existsSync(resolve(repoRoot, 'compose.ci.yaml'))
+  ? ['-f', 'compose.yaml', '-f', 'compose.ci.yaml']
+  : ['-f', 'compose.yaml'];
+
 function compose(args, capture = false) {
-  return execFileSync('docker', ['compose', '-f', 'compose.yaml', '--env-file', '/dev/null', ...args], {
+  return execFileSync('docker', ['compose', ...composeFiles, '--env-file', '/dev/null', ...args], {
     cwd: repoRoot,
     env: composeEnv,
     stdio: capture ? ['ignore', 'pipe', 'ignore'] : ['ignore', 'ignore', 'pipe'],
@@ -107,7 +111,49 @@ async function collectCommonControls(page, label) {
   return info;
 }
 
+async function auditPageTargets(page, selector, label) {
+  const info = await page.evaluate(sel => {
+    const docOverflow = document.documentElement.scrollWidth - window.innerWidth;
+    const smallControls = [];
+    for (const el of document.querySelectorAll(sel)) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      if (r.height < 43.5 || r.width < 43.5) {
+        smallControls.push({
+          tag: el.tagName,
+          text: (el.textContent || el.getAttribute('aria-label') || el.id || '').trim().slice(0, 40),
+          width: Math.round(r.width * 10) / 10,
+          height: Math.round(r.height * 10) / 10,
+        });
+      }
+    }
+    return { docOverflow, smallControls };
+  }, selector);
+  assert.ok(info.docOverflow <= 1, `[${label}] Desborde horizontal: ${info.docOverflow}px`);
+  assert.deepEqual(info.smallControls, [], `[${label}] Controles < 44x44px`);
+  return info;
+}
+
 async function auditViewport(browser, base, storageState, cfg, errors, failedRequests) {
+  // 1) Auditar página pública de registro (/registro) en el mismo viewport
+  const guestCtx = await browser.newContext({
+    viewport: { width: cfg.w, height: cfg.h },
+    hasTouch: cfg.touch,
+    isMobile: cfg.touch,
+  });
+  const guestPage = await guestCtx.newPage();
+  guestPage.on('console', msg => {
+    if (msg.type() === 'error' && !msg.text().includes('status of 401')) {
+      errors.push(`[${cfg.name}/registro] console.error: ${msg.text()}`);
+    }
+  });
+  guestPage.on('pageerror', err => errors.push(`[${cfg.name}/registro] pageerror: ${err.message}`));
+  await guestPage.goto(`${base}/registro`);
+  await guestPage.getByRole('heading', { name: 'Crear cuenta', level: 2 }).waitFor();
+  await auditPageTargets(guestPage, '.login button, .login a, .login input', `${cfg.name}/registro`);
+  await guestCtx.close();
+
+  // 2) Auditar sesión autenticada (Mis datos, Usuarios y Studio avanzado)
   const ctx = await browser.newContext({
     storageState,
     viewport: { width: cfg.w, height: cfg.h },
@@ -129,6 +175,15 @@ async function auditViewport(browser, base, storageState, cfg, errors, failedReq
   });
 
   await page.goto(base);
+  await page.getByRole('navigation', { name: 'Principal' }).getByRole('button', { name: 'Mis datos', exact: true }).click();
+  await page.getByRole('heading', { name: 'Mi cuenta' }).waitFor();
+  await auditPageTargets(page, 'main button, main input, main select', `${cfg.name}/mis-datos`);
+  await page.getByRole('button', { name: 'Gestionar usuarios', exact: true }).click();
+  await page.getByRole('heading', { name: 'Usuarios', level: 2 }).waitFor();
+  await page.getByRole('button', { name: 'Agregar usuario', exact: true }).click();
+  await auditPageTargets(page, '.users-view button, .users-view input, .users-view select', `${cfg.name}/usuarios`);
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click();
+
   await page.evaluate(cabinet => {
     localStorage.setItem('cuentapropia.studio.v1', JSON.stringify({
       name: 'Tablero Eléctrico Casa',
@@ -337,9 +392,7 @@ try {
     { name: 'Mobile 360x740 (18m)', w: 360, h: 740, touch: true, cabinet: 18, expectedCols: 1, maxBoardTopY: 360, maxFsBoardTopY: 220 },
   ];
 
-  for (const cfg of matrix) {
-    await auditViewport(browser, base, storageState, cfg, errors, failedRequests);
-  }
+  await Promise.all(matrix.map(cfg => auditViewport(browser, base, storageState, cfg, errors, failedRequests)));
 
   assert.deepEqual(errors, [], `Errores de consola/página: ${errors.join('; ')}`);
   assert.deepEqual(failedRequests, [], `Peticiones HTTP fallidas: ${failedRequests.join('; ')}`);

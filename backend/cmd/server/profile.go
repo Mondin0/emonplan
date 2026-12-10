@@ -80,8 +80,15 @@ type profileBoardDB struct{ db *pgxpool.Pool }
 
 func (s profileBoardDB) getProfile(ctx context.Context) (installerProfile, error) {
 	p := defaultInstallerProfile()
-	err := s.db.QueryRow(ctx, `SELECT business_name, phone, validity_days FROM installer_profile WHERE id = true`).
-		Scan(&p.BusinessName, &p.Phone, &p.ValidityDays)
+	uid := authUserID(ctx)
+	var err error
+	if uid > 0 {
+		err = s.db.QueryRow(ctx, `SELECT business_name, phone, validity_days FROM user_profiles WHERE user_id = $1`, uid).
+			Scan(&p.BusinessName, &p.Phone, &p.ValidityDays)
+	} else {
+		err = s.db.QueryRow(ctx, `SELECT business_name, phone, validity_days FROM installer_profile WHERE id = true`).
+			Scan(&p.BusinessName, &p.Phone, &p.ValidityDays)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, nil
 	}
@@ -89,6 +96,17 @@ func (s profileBoardDB) getProfile(ctx context.Context) (installerProfile, error
 }
 
 func (s profileBoardDB) saveProfile(ctx context.Context, p installerProfile) error {
+	uid := authUserID(ctx)
+	if uid > 0 {
+		_, err := s.db.Exec(ctx, `INSERT INTO user_profiles(user_id, business_name, phone, validity_days)
+			VALUES($1, $2, $3, $4)
+			ON CONFLICT (user_id) DO UPDATE SET
+				business_name = EXCLUDED.business_name,
+				phone = EXCLUDED.phone,
+				validity_days = EXCLUDED.validity_days`,
+			uid, strings.TrimSpace(p.BusinessName), strings.TrimSpace(p.Phone), p.ValidityDays)
+		return err
+	}
 	_, err := s.db.Exec(ctx, `INSERT INTO installer_profile(id, business_name, phone, validity_days)
 		VALUES(true, $1, $2, $3)
 		ON CONFLICT (id) DO UPDATE SET
@@ -100,8 +118,9 @@ func (s profileBoardDB) saveProfile(ctx context.Context, p installerProfile) err
 }
 
 func (s profileBoardDB) getBoardDesign(ctx context.Context, projectID int64) (boardDesign, error) {
+	uid := authUserID(ctx)
 	var exists bool
-	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1)`, projectID).Scan(&exists); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND ($2::bigint = 0 OR user_id=$2))`, projectID, uid).Scan(&exists); err != nil {
 		return boardDesign{}, err
 	}
 	if !exists {
@@ -126,15 +145,16 @@ func (s profileBoardDB) getBoardDesign(ctx context.Context, projectID int64) (bo
 }
 
 func (s profileBoardDB) saveBoardDesign(ctx context.Context, projectID int64, d boardDesign) error {
+	uid := authUserID(ctx)
 	raw, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
 	var savedID int64
 	return s.db.QueryRow(ctx, `INSERT INTO project_board_designs(project_id, design, updated_at)
-		SELECT id, $2, now() FROM projects WHERE id=$1
+		SELECT id, $2, now() FROM projects WHERE id=$1 AND ($3::bigint = 0 OR user_id=$3)
 		ON CONFLICT (project_id) DO UPDATE SET design = EXCLUDED.design, updated_at = now()
-		RETURNING project_id`, projectID, raw).Scan(&savedID)
+		RETURNING project_id`, projectID, raw, uid).Scan(&savedID)
 }
 
 func registerProfileAndBoards(r *http.ServeMux, store profileBoardStore) {

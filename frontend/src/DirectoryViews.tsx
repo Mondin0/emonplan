@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState, type FormEvent} from 'react';
+import type {AuthUser} from './AuthViews';
 import {formatPesoInput, pesoCents, pesos} from './money';
 import type {Api} from './Works';
 
@@ -504,13 +505,19 @@ export type ProfileData = {
 export function ProfileView({
   api,
   initialProfile,
+  currentUser,
   onSaved,
+  onUserUpdated,
+  onOpenUsers,
   onOpenAdvanced,
   onLogout,
 }: {
   api: Api;
   initialProfile: ProfileData;
+  currentUser?: AuthUser | null;
   onSaved: (profile: ProfileData) => void;
+  onUserUpdated?: (user: AuthUser) => void;
+  onOpenUsers?: () => void;
   onOpenAdvanced: () => void;
   onLogout: () => void;
 }) {
@@ -521,11 +528,29 @@ export function ProfileView({
   const [error, setError] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
 
+  const [accountName, setAccountName] = useState(currentUser?.name ?? '');
+  const [accountEmail, setAccountEmail] = useState(currentUser?.email ?? '');
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState('');
+  const [accountMsg, setAccountMsg] = useState('');
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [passwordBusy, setPasswordBusy] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordMsg, setPasswordMsg] = useState('');
+
   useEffect(() => {
     setBusinessName(initialProfile.business_name);
     setPhone(initialProfile.phone);
     setValidityDays(String(initialProfile.validity_days || 15));
   }, [initialProfile.business_name, initialProfile.phone, initialProfile.validity_days]);
+
+  useEffect(() => {
+    setAccountName(currentUser?.name ?? '');
+    setAccountEmail(currentUser?.email ?? '');
+  }, [currentUser?.name, currentUser?.email]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -553,6 +578,66 @@ export function ProfileView({
       setError('No pudimos guardar tus datos. Volvé a intentar.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function saveAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (accountBusy) return;
+    const trimmedName = accountName.trim();
+    const trimmedEmail = accountEmail.trim().toLowerCase();
+    if (!trimmedName) {
+      setAccountError('Ingresá tu nombre completo.');
+      return;
+    }
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setAccountError('Ingresá un correo electrónico válido.');
+      return;
+    }
+    setAccountBusy(true);
+    setAccountError('');
+    setAccountMsg('');
+    try {
+      const updated = (await api('account', {
+        method: 'PUT',
+        body: JSON.stringify({name: trimmedName, email: trimmedEmail}),
+      })) as AuthUser;
+      onUserUpdated?.(updated);
+      setAccountMsg('Cuenta actualizada.');
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'No pudimos actualizar tu cuenta.');
+    } finally {
+      setAccountBusy(false);
+    }
+  }
+
+  async function savePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (passwordBusy) return;
+    if (!currentPassword) {
+      setPasswordError('Ingresá tu contraseña actual.');
+      return;
+    }
+    if (newPassword.length < 8) {
+      setPasswordError('La nueva contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+    setPasswordBusy(true);
+    setPasswordError('');
+    setPasswordMsg('');
+    try {
+      await api('account/password', {
+        method: 'PUT',
+        body: JSON.stringify({current_password: currentPassword, new_password: newPassword}),
+      });
+      setCurrentPassword('');
+      setNewPassword('');
+      setShowNewPassword(false);
+      setPasswordMsg('Contraseña actualizada.');
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'No pudimos cambiar tu contraseña.');
+    } finally {
+      setPasswordBusy(false);
     }
   }
 
@@ -598,7 +683,98 @@ export function ProfileView({
         </form>
       </section>
 
+      {currentUser && (
+        <section className="card">
+          <div className="user-badges">
+            <h3>Mi cuenta</h3>
+            <span className={`chip ${currentUser.role === 'admin' ? 'chip-admin' : 'chip-muted'}`}>
+              {currentUser.role === 'admin' ? 'Administrador' : 'Usuario'}
+            </span>
+          </div>
+          <p className="muted-copy">{currentUser.email}</p>
+          {accountError && <p role="alert" className="error">{accountError}</p>}
+          {accountMsg && <p role="status" className="notice-pill">{accountMsg}</p>}
+          <form className="work-form" onSubmit={saveAccount} noValidate>
+            <label htmlFor="account-name">Nombre completo</label>
+            <input
+              id="account-name"
+              type="text"
+              autoComplete="name"
+              required
+              readOnly={accountBusy}
+              value={accountName}
+              onChange={event => setAccountName(event.target.value)}
+            />
+            <label htmlFor="account-email">Correo electrónico</label>
+            <input
+              id="account-email"
+              type="email"
+              autoComplete="username"
+              spellCheck={false}
+              required
+              readOnly={accountBusy}
+              value={accountEmail}
+              onChange={event => setAccountEmail(event.target.value)}
+            />
+            <button type="submit" className="work-secondary" disabled={accountBusy}>
+              Guardar cuenta
+            </button>
+          </form>
+
+          <form className="work-form work-inline-form" onSubmit={savePassword} noValidate>
+            <h4>Seguridad y contraseña</h4>
+            {passwordError && <p role="alert" className="error">{passwordError}</p>}
+            {passwordMsg && <p role="status" className="notice-pill">{passwordMsg}</p>}
+            <label htmlFor="account-current-password">Contraseña actual</label>
+            <input
+              id="account-current-password"
+              type="password"
+              autoComplete="current-password"
+              required
+              readOnly={passwordBusy}
+              value={currentPassword}
+              onChange={event => setCurrentPassword(event.target.value)}
+            />
+            <label htmlFor="account-new-password">Nueva contraseña</label>
+            <span id="account-new-password-hint" className="field-hint">
+              Mínimo 8 caracteres.
+            </span>
+            <div className="password-field">
+              <input
+                id="account-new-password"
+                type={showNewPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                minLength={8}
+                maxLength={72}
+                required
+                readOnly={passwordBusy}
+                aria-describedby="account-new-password-hint"
+                value={newPassword}
+                onChange={event => setNewPassword(event.target.value)}
+              />
+              <button
+                type="button"
+                className="work-secondary password-toggle"
+                aria-pressed={showNewPassword}
+                aria-label={showNewPassword ? 'Ocultar clave' : 'Mostrar clave'}
+                onClick={() => setShowNewPassword(value => !value)}
+              >
+                {showNewPassword ? 'Ocultar' : 'Mostrar'}
+              </button>
+            </div>
+            <button type="submit" className="work-secondary" disabled={passwordBusy}>
+              Cambiar contraseña
+            </button>
+          </form>
+        </section>
+      )}
+
       <section className="card guided-stack">
+        {currentUser?.role === 'admin' && onOpenUsers && (
+          <button type="button" className="btn-soft" onClick={onOpenUsers}>
+            Gestionar usuarios
+          </button>
+        )}
         <button type="button" className="work-secondary" onClick={onOpenAdvanced}>
           Modo avanzado
         </button>
@@ -610,7 +786,15 @@ export function ProfileView({
   );
 }
 
-export function AdvancedView({onNavigate, onBack}: {onNavigate: (destination: string) => void; onBack: () => void}) {
+export function AdvancedView({
+  isAdmin,
+  onNavigate,
+  onBack,
+}: {
+  isAdmin?: boolean;
+  onNavigate: (destination: string) => void;
+  onBack: () => void;
+}) {
   return (
     <div className="guided-stack more-view">
       <div className="work-actions">
@@ -626,6 +810,12 @@ export function AdvancedView({onNavigate, onBack}: {onNavigate: (destination: st
             <strong>Clientes</strong>
             <span>Agenda de clientes, teléfonos y direcciones</span>
           </button>
+          {isAdmin && (
+            <button type="button" className="work-secondary more-item" onClick={() => onNavigate('Usuarios')}>
+              <strong>Usuarios</strong>
+              <span>Altas, roles, desactivación y administración de cuentas</span>
+            </button>
+          )}
           <button type="button" className="work-secondary more-item" onClick={() => onNavigate('Studio avanzado')}>
             <strong>Studio avanzado</strong>
             <span>Editor de gabinete DIN con cableado borne a borne</span>

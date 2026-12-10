@@ -141,9 +141,16 @@ func setShareSecurityHeaders(w http.ResponseWriter) {
 }
 
 func loadQuotationPDFData(ctx context.Context, db *pgxpool.Pool, id int64) (quotationPDFData, error) {
+	return loadQuotationPDFDataForUser(ctx, db, id, 0)
+}
+
+func loadQuotationPDFDataForUser(ctx context.Context, db *pgxpool.Pool, id, userID int64) (quotationPDFData, error) {
 	var data quotationPDFData
 	data.ID = id
-	err := db.QueryRow(ctx, `SELECT project_name,version,labor_cents,created_at,client_name,issuer_name,issuer_phone,validity_days FROM quotations WHERE id=$1`, id).
+	err := db.QueryRow(ctx, `SELECT q.project_name,q.version,q.labor_cents,q.created_at,q.client_name,q.issuer_name,q.issuer_phone,q.validity_days
+		FROM quotations q
+		JOIN projects p ON p.id = q.project_id
+		WHERE q.id=$1 AND ($2::bigint = 0 OR p.user_id=$2)`, id, userID).
 		Scan(&data.ProjectName, &data.Version, &data.LaborCents, &data.CreatedAt, &data.ClientName, &data.IssuerName, &data.IssuerPhone, &data.ValidityDays)
 	if err != nil {
 		return quotationPDFData{}, err
@@ -167,8 +174,9 @@ func loadQuotationPDFData(ctx context.Context, db *pgxpool.Pool, id int64) (quot
 }
 
 func (s shareDB) createShareLink(ctx context.Context, quotationID int64, tokenHash, accessCodeHash []byte, now time.Time) (time.Time, error) {
+	uid := authUserID(ctx)
 	var validityDays int
-	err := s.db.QueryRow(ctx, `SELECT validity_days FROM quotations WHERE id=$1`, quotationID).Scan(&validityDays)
+	err := s.db.QueryRow(ctx, `SELECT q.validity_days FROM quotations q JOIN projects p ON p.id=q.project_id WHERE q.id=$1 AND ($2::bigint = 0 OR p.user_id=$2)`, quotationID, uid).Scan(&validityDays)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -185,8 +193,9 @@ func (s shareDB) createShareLink(ctx context.Context, quotationID int64, tokenHa
 }
 
 func (s shareDB) revokeShareLinks(ctx context.Context, quotationID int64, now time.Time) error {
+	uid := authUserID(ctx)
 	var exists bool
-	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM quotations WHERE id=$1)`, quotationID).Scan(&exists); err != nil {
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM quotations q JOIN projects p ON p.id=q.project_id WHERE q.id=$1 AND ($2::bigint = 0 OR p.user_id=$2))`, quotationID, uid).Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {

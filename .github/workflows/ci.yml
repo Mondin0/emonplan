@@ -1,0 +1,158 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  fast-checks:
+    name: Unit, scripts & typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: backend/go.sum
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Shell script regression tests
+        run: |
+          sh scripts/test-lifecycle.sh
+          sh scripts/test-doctor.sh
+
+      - name: Backend unit tests
+        working-directory: backend
+        run: go test -mod=vendor ./...
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: Frontend tests & typecheck
+        working-directory: frontend
+        run: |
+          npm test -- --run
+          npx tsc -b
+
+  postgres-integration:
+    name: PostgreSQL integration tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_DB: cuentapropia
+          POSTGRES_USER: cuentapropia
+          POSTGRES_PASSWORD: ci-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U cuentapropia -d cuentapropia"
+          --health-interval=2s
+          --health-timeout=2s
+          --health-retries=15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: backend/go.sum
+
+      - name: Run PostgreSQL integration tests
+        env:
+          TEST_DATABASE_URL: postgres://cuentapropia:ci-test-password@127.0.0.1:5432/cuentapropia?sslmode=disable
+        run: make test-integration
+
+  e2e-and-ux:
+    name: Docker E2E & UX audit (4 viewports)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Install frontend dependencies (Playwright client)
+        working-directory: frontend
+        run: npm ci --ignore-scripts
+
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright OS dependencies (when browser cached)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        working-directory: frontend
+        run: npx playwright install-deps chromium
+
+      - name: Build app image with BuildKit GHA cache
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: cuentapropia-ci-app:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Run UX audit (4 viewports in parallel) and E2E on single stack
+        run: |
+          set -eu
+          export COMPOSE_PROJECT_NAME="cuentapropia-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export OWNER_EMAIL="e2e@example.invalid"
+          export OWNER_PASSWORD="$(openssl rand -hex 24)"
+          export PORT=0
+          export BIND_ADDR=127.0.0.1
+
+          cat > compose.ci-image.yaml <<'EOF'
+          services:
+            app:
+              image: cuentapropia-ci-app:test
+          EOF
+
+          cleanup() {
+            docker compose -f compose.yaml -f compose.ci.yaml -f compose.ci-image.yaml --env-file /dev/null down --volumes --remove-orphans || true
+            rm -f compose.ci-image.yaml
+          }
+          trap cleanup EXIT HUP INT TERM
+
+          docker compose -f compose.yaml -f compose.ci.yaml -f compose.ci-image.yaml --env-file /dev/null up -d --no-build --wait --wait-timeout 120
+          E2E_ADDRESS="$(docker compose -f compose.yaml -f compose.ci.yaml -f compose.ci-image.yaml --env-file /dev/null port app 8080)"
+          export E2E_URL="http://$E2E_ADDRESS"
+
+          node scripts/audit-ux.mjs
+          node scripts/test-e2e.mjs
